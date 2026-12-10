@@ -50,7 +50,7 @@ const char* const kLibraryTags[] = {
     "-XMP-dc:Title", "-XMP-dc:Description", "-XMP-dc:Creator", "-XMP-dc:Rights",
 };
 
-QStringList argBlock(const QString& path, bool libraryTags) {
+QStringList argBlock(const QString& path, bool libraryTags, bool endOfOptions) {
     QStringList args;
     args << QStringLiteral("-json")
          << QStringLiteral("-charset") << QStringLiteral("filename=UTF8")
@@ -62,7 +62,11 @@ QStringList argBlock(const QString& path, bool libraryTags) {
             args << QString::fromLatin1(t);
     // `--` : ExifTool traite ensuite tout ce qui suit comme un nom de fichier, meme s'il
     // commence par `-` (sinon un fichier nomme « -execute » serait lu comme une option).
-    args << QStringLiteral("--") << path;
+    // Interdit en mode stay_open : la ligne `-execute N` qui suit serait alors prise pour un
+    // nom de fichier, ExifTool n'executerait jamais et on attendrait la reponse 15 s a vide.
+    if (endOfOptions)
+        args << QStringLiteral("--");
+    args << path;
     return args;
 }
 
@@ -202,7 +206,12 @@ QString ExifExtractor::readPersistent(const QString& path, QString* error) {
 
     // Pousser le bloc d'arguments, un par ligne, puis l'ordre d'exécution numéroté.
     QByteArray payload;
-    for (const QString& a : argBlock(path, m_libraryTags))
+    // Sans `--` (voir argBlock) : proteger autrement un nom qui commencerait par `-`.
+    if (path.startsWith(QLatin1Char('-'))) {
+        *error = QStringLiteral("ExifTool: nom de fichier commencant par un tiret refuse");
+        return {};
+    }
+    for (const QString& a : argBlock(path, m_libraryTags, false))
         payload += a.toUtf8() + "\n";
     payload += "-execute" + QByteArray::number(m_counter) + "\n";
     m_proc->write(payload);
@@ -226,7 +235,7 @@ QString ExifExtractor::readPersistent(const QString& path, QString* error) {
 
 QString ExifExtractor::readOnce(const QString& path, QString* error) {
     QProcess proc;
-    proc.start(m_binary, argBlock(path, m_libraryTags));
+    proc.start(m_binary, argBlock(path, m_libraryTags, true));
     if (!proc.waitForFinished(kTimeoutMs)) {
         *error = QStringLiteral("ExifTool: delai depasse pour %1").arg(path);
         return {};

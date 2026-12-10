@@ -501,6 +501,29 @@ int main(int argc, char** argv) {
         CHECK(ExifExtractor::markerPos("{ready3}\r\n", m) == 0, "marqueur CRLF reconnu");
     }
 
+    // Extraction stay_open de bout en bout (regression 0.24.3 : `--` avant le chemin faisait
+    // lire `-execute N` comme un nom de fichier, donc aucune reponse). Ignore sans ExifTool.
+    {
+        QString detail;
+        if (ExifExtractor::probe(QStringLiteral("exiftool"), &detail)) {
+            const QString edir = base + QStringLiteral("/exif-stay-open");
+            QDir().mkpath(edir);
+            QImage img(40, 30, QImage::Format_RGB32);
+            img.fill(Qt::blue);
+            const QString a = edir + QStringLiteral("/a.jpg");
+            const QString b = edir + QStringLiteral("/b.jpg");
+            CHECK(img.save(a, "jpeg") && img.save(b, "jpeg"), "JPEG stay_open ecrits");
+            ExifExtractor ex(QStringLiteral("exiftool"), true);
+            ex.open();
+            QString err;
+            CHECK(ex.extract(a, &err).ok && err.isEmpty(), "stay_open : 1er fichier lu");
+            CHECK(ex.extract(b, &err).ok && err.isEmpty(), "stay_open : 2e fichier lu (flux synchrone)");
+            ex.extract(QStringLiteral("-execute"), &err);
+            CHECK(!err.isEmpty(), "stay_open : nom commencant par un tiret refuse");
+            ex.close();
+        }
+    }
+
     // Anti-CSRF : Origin different de Host sur une ecriture = refus.
     CHECK(!isCrossOriginWrite("POST", "", "pi:8791"), "sans Origin (client non navigateur): passe");
     CHECK(!isCrossOriginWrite("POST", "http://pi:8791", "pi:8791"), "meme origine: passe");

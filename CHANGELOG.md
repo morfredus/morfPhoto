@@ -3,6 +3,15 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.24.3] - 2026-12-10
+
+### Fixed
+
+- ExifTool in `stay_open` mode never answered for any new or modified file since 0.20.x hardening: the `--` end-of-options marker pushed before the file path made ExifTool read the following `-execute N` line as a file name, so the command never ran and each file waited 15 s before failing with "no answer". New files were indexed without EXIF metadata. `--` is now only used for one-shot calls; in `stay_open` mode a path starting with a dash is refused instead. Covered by an end-to-end smoke test against a real ExifTool.
+- Indexing progress is now reported after every extracted file, not every 25 files, so the counter no longer looks frozen on slow (network) extractions.
+
+Existing photos left without metadata by this bug are repaired by a full re-index.
+
 ## [0.24.2] - 2026-12-07
 
 ### Fixed

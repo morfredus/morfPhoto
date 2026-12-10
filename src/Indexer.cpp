@@ -470,6 +470,9 @@ bool Indexer::extract(int runId, const QString& path, RunCounts& counts, ExifDat
         return false;
     QString error;
     out = m_extractor->extract(path, &error);
+    // Extraction = chemin lent (lecture du fichier, reseau) : rafraichir la progression a
+    // chaque fichier, pas seulement tous les 25, sinon le compteur parait fige.
+    reportProgress(counts.seen);
     if (!out.ok) {
         // Une erreur d'extraction est journalisée et la passe continue.
         m_repo->logError(runId, path, QStringLiteral("exif"), error, nowIso());
