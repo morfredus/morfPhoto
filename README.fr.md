@@ -2,7 +2,7 @@
 
 *Lire dans une autre langue : [English](README.md) · **Français** (ce document).*
 
-[![Version](https://img.shields.io/badge/version-0.24.3-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.25.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -83,6 +83,7 @@ GET  /api/v1/library/{id}        une photo de la bibliothèque (aussi `?ids=1,2,
 GET  /api/v1/library/facets      comptes par valeur de filtre, chaque liste calculée avec tous les filtres sauf le sien
 GET  /api/v1/library/subfolders  sous-dossiers directs (?folder_path=...) et leur nombre de photos
 GET  /api/v1/library/sidecars    rapport : fournisseurs actifs, photos par fournisseur, sidecars illisibles
+GET  /api/v1/library/sidecars/unreadable   sidecars illisibles : nom et chemin serveur (?limit=, defaut 1000, max 5000)
 GET  /api/v1/photos/dataset?with=library,gps   export d'analyse plus les colonnes de la bibliothèque (une ligne par photo) et/ou la position (`gps`)
 GET  /api/v1/roots               racines autorisées (config + montages SMB validés)
 GET  /api/v1/sources             sources SMB poussées (+ mounted, reachable)

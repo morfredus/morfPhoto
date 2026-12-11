@@ -545,6 +545,9 @@ QJsonObject PhotoModule::libraryFacets(const LibraryFilter& f) const {
 QJsonObject PhotoModule::librarySubfolders(const QString& folder) const {
     return m_readRepo ? m_readRepo->librarySubfolders(folder) : QJsonObject{};
 }
+QJsonObject PhotoModule::libraryUnreadableSidecars(int limit) const {
+    return m_readRepo ? m_readRepo->libraryUnreadableSidecars(limit) : QJsonObject{};
+}
 QJsonObject PhotoModule::librarySidecars() const {
     QJsonObject o = m_readRepo ? m_readRepo->librarySidecars() : QJsonObject{};
     QJsonArray providers;

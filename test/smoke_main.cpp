@@ -159,6 +159,28 @@ int main(int argc, char** argv) {
     CHECK(repo.summary().value(QStringLiteral("files_present")).toInt() == 2,
           "fichier revenu -> ravive present");
 
+    // Sidecars illisibles : liste avec le chemin serveur (dossier de la photo + nom du sidecar).
+    {
+        const QJsonArray ph = repo.listPhotos({}, 1, 10).value(QStringLiteral("items")).toArray();
+        CHECK(!ph.isEmpty(), "sidecars illisibles : une photo presente pour le test");
+        if (!ph.isEmpty()) {
+            const int id = ph.first().toObject().value(QStringLiteral("id")).toInt();
+            LibraryResult lr;
+            lr.sidecars.append(SidecarEntry{QStringLiteral("cassé.xmp"), QString(), false});
+            repo.writeLibrary(id, QStringLiteral("fp"), lr);
+            const QJsonObject u = repo.libraryUnreadableSidecars(10);
+            CHECK(u.value(QStringLiteral("total")).toInt() == 1, "sidecars illisibles : total = 1");
+            const QJsonObject it = u.value(QStringLiteral("items")).toArray().first().toObject();
+            CHECK(it.value(QStringLiteral("sidecar_name")).toString() == QStringLiteral("cassé.xmp")
+                      && it.value(QStringLiteral("sidecar_path")).toString().endsWith(QStringLiteral("/cassé.xmp"))
+                      && it.value(QStringLiteral("sidecar_path")).toString().startsWith(photos),
+                  "sidecars illisibles : chemin = dossier de la photo + nom");
+            CHECK(repo.libraryUnreadableSidecars(0).value(QStringLiteral("items")).toArray().isEmpty()
+                      && repo.libraryUnreadableSidecars(0).value(QStringLiteral("truncated")).toBool(),
+                  "sidecars illisibles : plafond respecte et signale");
+        }
+    }
+
     // Sélection hors racine : refusée et journalisée, rien indexé.
     QDir().mkpath(base + QStringLiteral("/autre"));
     writeBytes(base + QStringLiteral("/autre/secret.jpg"), 100);

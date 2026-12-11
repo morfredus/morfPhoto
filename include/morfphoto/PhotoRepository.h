@@ -152,6 +152,8 @@ public:
     QJsonObject libraryFacets(const LibraryFilter& filter);
     QJsonObject librarySubfolders(const QString& folder);
     QJsonObject librarySidecars();
+    // Liste des sidecars illisibles (nom + chemin du serveur), plafonnee a `limit`.
+    QJsonObject libraryUnreadableSidecars(int limit);
     QJsonObject libraryStatus();     // bloc `library` de /index/status (comptes par source)
 
     // --- Purge (suppression DÉFINITIVE, à distinguer du retrait doux) ---

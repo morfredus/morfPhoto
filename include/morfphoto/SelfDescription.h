@@ -44,6 +44,7 @@ inline void fillAnnouncedDetail(morfbeacon::PresenceConfig& pc) {
         {QStringLiteral("GET"),    QStringLiteral("/api/v1/library/facets"),  QStringLiteral("comptes par valeur de filtre")},
         {QStringLiteral("GET"),    QStringLiteral("/api/v1/library/subfolders"), QStringLiteral("sous-dossiers directs et leurs comptes")},
         {QStringLiteral("GET"),    QStringLiteral("/api/v1/library/sidecars"), QStringLiteral("rapport : fournisseurs et sidecars detectes")},
+        {QStringLiteral("GET"),    QStringLiteral("/api/v1/library/sidecars/unreadable"), QStringLiteral("sidecars illisibles : nom et chemin (?limit=, defaut 1000)")},
         {QStringLiteral("POST"),   QStringLiteral("/api/v1/index"),           QStringLiteral("declenche une passe (async)")},
         {QStringLiteral("GET"),    QStringLiteral("/api/v1/index/status"),    QStringLiteral("etat d'indexation")},
         {QStringLiteral("GET"),    QStringLiteral("/api/v1/roots"),           QStringLiteral("racines autorisees (lecture seule)")},

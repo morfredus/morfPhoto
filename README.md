@@ -2,7 +2,7 @@
 
 *Read in another language: **English** (this document) · [Français](README.fr.md).*
 
-[![Version](https://img.shields.io/badge/version-0.24.3-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.25.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -80,6 +80,7 @@ GET  /api/v1/library/{id}        one photo of the library (also `?ids=1,2,3`)
 GET  /api/v1/library/facets      counts per filter value, each list computed with every filter but its own
 GET  /api/v1/library/subfolders  direct subfolders (?folder_path=...) with their photo counts
 GET  /api/v1/library/sidecars    report: active providers, photos per provider, unreadable sidecars
+GET  /api/v1/library/sidecars/unreadable   unreadable sidecars: name and server path (?limit=, default 1000, max 5000)
 GET  /api/v1/photos/dataset?with=library,gps   analysis export plus the library columns (one row per photo) and/or the position (`gps`)
 GET  /api/v1/roots               allowed roots (config + validated SMB mounts)
 GET  /api/v1/sources             pushed SMB sources (+ mounted, reachable)

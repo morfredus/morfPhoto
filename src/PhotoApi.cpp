@@ -344,6 +344,14 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
             return error(405, QStringLiteral("method_not_allowed"));
         if (seg.size() == 2 && seg[1] == QLatin1String("sidecars"))
             return ok(m_module->librarySidecars());
+        // Liste des sidecars illisibles (chemins du serveur) : de quoi les retrouver et les corriger.
+        if (seg.size() == 3 && seg[1] == QLatin1String("sidecars") && seg[2] == QLatin1String("unreadable")) {
+            bool okLimit = false;
+            int limit = query.queryItemValue(QStringLiteral("limit")).toInt(&okLimit);
+            if (!okLimit || limit < 1)
+                limit = 1000;
+            return ok(m_module->libraryUnreadableSidecars(qMin(limit, 5000)));
+        }
         if (seg.size() == 2 && seg[1] == QLatin1String("subfolders")) {
             QString folder = query.queryItemValue(QStringLiteral("folder_path"), QUrl::FullyDecoded);
             while (folder.size() > 1 && folder.endsWith(QLatin1Char('/')))

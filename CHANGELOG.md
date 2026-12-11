@@ -3,7 +3,13 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
-## [0.24.3] - 2026-12-10
+## [0.25.0] - 2026-12-11
+
+### Added
+
+- `GET /api/v1/library/sidecars/unreadable`: the unreadable sidecars of present files, each with its name and server path (`sidecar_path`), plus `total` and `truncated` (`?limit=`, default 1000, max 5000). PhotoHub uses it to open the list behind the "unreadable sidecars" warning. Covered by the smoke test.
+
+ - 2026-12-10
 
 ### Fixed
 

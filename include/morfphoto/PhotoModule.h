@@ -89,6 +89,7 @@ public:
     QJsonObject libraryFacets(const LibraryFilter& f) const;
     QJsonObject librarySubfolders(const QString& folder) const;
     QJsonObject librarySidecars() const;
+    QJsonObject libraryUnreadableSidecars(int limit) const;
 
     // --- Contexte photographique par répertoire (morfphoto-context/2) ---
     // Lectures : la liste des répertoires + leur contexte (écran de qualification

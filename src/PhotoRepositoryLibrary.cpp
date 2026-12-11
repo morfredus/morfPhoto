@@ -649,6 +649,32 @@ QJsonObject PhotoRepository::librarySidecars() {
     return out;
 }
 
+QJsonObject PhotoRepository::libraryUnreadableSidecars(int limit) {
+    // Le sidecar vit dans le dossier de la photo : son chemin = dossier + nom enregistre.
+    // Seuls les fichiers presents comptent (meme perimetre que `unreadable` du rapport).
+    QJsonArray items;
+    QSqlQuery q(db());
+    if (run(q, QStringLiteral(
+                "SELECT f.id, f.path, f.filename, s.name FROM library_sidecars s "
+                "JOIN files f ON f.id = s.file_id WHERE s.readable = 0 AND f.state = 'present' "
+                "ORDER BY f.path, s.name LIMIT ?"), {limit})) {
+        while (q.next()) {
+            const QString photoPath = q.value(1).toString();
+            const QString filename  = q.value(2).toString();
+            const QString dir       = photoPath.left(photoPath.size() - filename.size());
+            const QString name      = q.value(3).toString();
+            items.append(QJsonObject{{"file_id", q.value(0).toInt()}, {"photo_path", photoPath},
+                                     {"sidecar_name", name}, {"sidecar_path", dir + name}});
+        }
+    }
+    QSqlQuery c(db());
+    int total = 0;
+    if (run(c, QStringLiteral("SELECT COUNT(*) FROM library_sidecars s JOIN files f ON f.id = s.file_id "
+                              "WHERE s.readable = 0 AND f.state = 'present'")) && c.next())
+        total = c.value(0).toInt();
+    return QJsonObject{{"total", total}, {"limit", limit}, {"truncated", total > items.size()}, {"items", items}};
+}
+
 QJsonObject PhotoRepository::libraryStatus() {
     const QJsonObject r = librarySidecars();
     QJsonObject by = r.value("by_source").toObject();
