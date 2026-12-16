@@ -21,6 +21,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QVariantMap>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 
 #include "morfphoto/PhotoScanner.h"
 #include "morfphoto/PhotoRepository.h"
@@ -247,6 +249,33 @@ int main(int argc, char** argv) {
               "dataset: empreintes non vides");
         CHECK(fp.at(0).toString() != fp.at(1).toString(),
               "dataset: deux fichiers differents -> empreintes distinctes");
+
+        // Objectifs : deux noms avec le meme numero de serie = un seul objectif ; « ---- » = aucun.
+        QSqlDatabase d = QSqlDatabase::database(QStringLiteral("smoke:main"));
+        QSqlQuery u(d);
+        CHECK(u.exec(QStringLiteral(
+            "UPDATE files SET lens = CASE id WHEN (SELECT MIN(id) FROM files) THEN 'Sigma 35mm F1.4' ELSE 'Sigma Art 35' END, "
+            "raw_exif = '{\"LensSerialNumber\":\"12345678\"}'")), "dataset: prepare les objectifs");
+        const QJsonObject ds2 = repo.photoDataset();
+        const QJsonArray ld = ds2.value(QStringLiteral("dictionaries")).toObject()
+                                 .value(QStringLiteral("lens")).toArray();
+        CHECK(ld.size() == 1, "dataset: meme numero de serie -> un seul objectif");
+        // Boitier : marque devant le modele ; mode d'exposition et style d'image lus dans les balises brutes.
+        CHECK(u.exec(QStringLiteral(
+            "UPDATE files SET camera_model = 'NIKON Z6', make = 'NIKON CORPORATION', "
+            "raw_exif = '{\"ExposureProgram\":3,\"PictureControlName\":\"Standard\"}'")), "dataset: prepare boitier");
+        const QJsonObject ds4 = repo.photoDataset();
+        const QJsonObject dd = ds4.value(QStringLiteral("dictionaries")).toObject();
+        CHECK(dd.value(QStringLiteral("camera")).toArray().at(0).toString() == QStringLiteral("Nikon Z6"),
+              "dataset: boitier = marque + modele");
+        CHECK(dd.value(QStringLiteral("exposure_mode")).toArray().at(0).toString() == QStringLiteral("aperture_priority"),
+              "dataset: mode d'exposition lu");
+        CHECK(dd.value(QStringLiteral("picture_style")).toArray().at(0).toString() == QStringLiteral("Standard"),
+              "dataset: style d'image lu");
+        CHECK(u.exec(QStringLiteral("UPDATE files SET lens = '----', raw_exif = NULL")), "dataset: prepare ----");
+        const QJsonObject ds3 = repo.photoDataset();
+        CHECK(ds3.value(QStringLiteral("columns")).toObject().value(QStringLiteral("lens")).toArray().at(0).isNull(),
+              "dataset: '----' n'est pas un objectif");
     }
 
     // --- 4) Source distante perdue en cours de vie : ne pas confondre indisponible

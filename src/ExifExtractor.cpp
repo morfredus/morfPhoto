@@ -24,6 +24,9 @@ namespace {
 const char* const kTags[] = {
     "-DateTimeOriginal", "-CreateDate", "-Make", "-Model",
     "-LensModel", "-LensID", "-Lens",
+    // Numéros de série (niveau de lecture 2) : gardés dans raw_exif, ils servent à
+    // reconnaître qu'un même objectif porte deux noms (comme Sillage).
+    "-SerialNumber", "-LensSerialNumber",
     "-FocalLength#", "-FocalLengthIn35mmFormat#", "-FNumber#",
     "-ExposureTime#",          // vitesse numérique en secondes -> shutter_speed_s
     "-ShutterSpeed",           // vitesse lisible « 1/250 » -> shutter_speed
@@ -32,6 +35,12 @@ const char* const kTags[] = {
     // constructeur (9 pour ISO 200) au lieu de la vraie valeur.
     "-ExifIFD:ISO#", "-ExposureCompensation#", "-Rating#",
     "-GPSLatitude#", "-GPSLongitude#",
+    // Comment la photo a été prise : mode d'exposition (numérique, indépendant de la
+    // langue) et style d'image, que chaque marque range sous son propre nom. Groupes
+    // explicites : PictureMode désigne un mode d'exposition chez Fujifilm et Pentax.
+    "-ExifIFD:ExposureProgram#", "-FujiFilm:FilmMode", "-Nikon:PictureControlName",
+    "-Sony:CreativeStyle", "-Panasonic:PhotoStyle", "-Olympus:PictureMode",
+    "-Pentax:ImageTone", "-PictureStyle",
 };
 
 // Format de date ISO imposé : « 2024-06-15 14:23:01 ». SQLite sait le lire, et

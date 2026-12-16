@@ -3,6 +3,28 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.27.0] - 2026-12-16
+
+### Added
+
+- The analysis dataset (`/api/v1/photos/dataset`) gets two columns and their dictionaries, read from the raw tags kept with each photo: `exposure_mode` (manual, program, aperture_priority, shutter_priority, creative, action, portrait, landscape; language independent) and `picture_style` (the make's own style name: Nikon picture control, Fujifilm film mode, Sony creative style, and so on; "Unknown (n)" is no style). Covered by the smoke test.
+
+### Changed
+
+- In the dataset, a camera is listed with its make in front ("Nikon Z6"), unless the model already starts with it. The make of a model is the one most of its photos carry, given to its exports that lost it, and "NIKON D700" and "D700" are one camera. The catalog is not modified. A camera filter written with the old model names must be written again.
+
+## [0.26.0] - 2026-12-16
+
+### Added
+
+- Catalog schema 9, aligned on Sillage (the model): a small `meta` table, whose first key `read_level` is the set of tags the photos were read with. Both programs share one catalog, so both now carry the same schema. A catalog already at schema 9 (migrated by Sillage) opens as is.
+- ExifTool now also reads the body and lens serial numbers and the shooting style (exposure mode, Fujifilm film mode, Nikon picture control, Sony creative style, Panasonic photo style, Olympus and Pentax modes, picture style), kept in `raw_exif` with the other raw tags. No new column.
+- The read level (2) is stamped after a full pass over every folder, or after the first pass over an empty catalog, so Sillage does not ask to read the photos again.
+
+### Changed
+
+- The analysis dataset (`/api/v1/photos/dataset`, so morfAnalytics Photo) now counts one lens once, as Sillage does: spellings that differ only by case, spaces or a zero decimal ("24.0-70.0 mm"), a lens and its lens ID, two names sharing a usable lens serial number, and the several cameras of a phone are one lens, shown under the full ExifTool name when there is one, else the most used spelling. "----" (Sony, no lens talking to the body) is no lens. The catalog is not modified; the serial numbers need a full re-index to exist. Covered by the smoke test.
+
 ## [0.25.0] - 2026-12-11
 
 ### Added

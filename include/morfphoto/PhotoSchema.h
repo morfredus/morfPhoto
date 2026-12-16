@@ -23,7 +23,11 @@
 // -----------------------------------------------------------------------------
 namespace morfphoto {
 
-inline constexpr int kSchemaVersion = 8;
+inline constexpr int kSchemaVersion = 9;
+
+// Niveau de lecture : l'ensemble des tags avec lesquels les photos sont lues (même valeur que Sillage).
+// À monter chaque fois qu'un tag est ajouté à la liste demandée à ExifTool.
+inline constexpr int kReadLevel = 2;
 
 // Instructions de la migration 001 (création initiale). La colonne calculée
 // `taken_year` permet de regrouper par année sans reparser la date à chaque fois.
@@ -273,6 +277,15 @@ inline QStringList schemaV8Statements() {
     };
 }
 
+// Migration 009 : ce que le catalogue dit de lui-même (clé, valeur). Première clé :
+// "read_level", le niveau de lecture des photos. Sillage porte la même table : les deux
+// programmes partagent la base, donc le même schéma.
+inline QStringList schemaV9Statements() {
+    return {
+        QStringLiteral("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID"),
+    };
+}
+
 // Instructions à exécuter pour atteindre une version de schéma donnée. Le dépôt
 // applique dans l'ordre chaque version manquante (voir applyMigrations).
 inline QStringList migrationStatements(int version) {
@@ -285,6 +298,7 @@ inline QStringList migrationStatements(int version) {
     case 6:  return schemaV6Statements();
     case 7:  return schemaV7Statements();
     case 8:  return schemaV8Statements();
+    case 9:  return schemaV9Statements();
     default: return {};
     }
 }

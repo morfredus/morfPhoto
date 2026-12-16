@@ -90,6 +90,11 @@ public:
     // Contexte d'UN répertoire, ou { directory, status:"unqualified" } s'il n'y en a pas.
     QJsonObject getContext(const QString& directory);
 
+    // --- Méta du catalogue (table `meta`, partagée avec Sillage) ---
+    int  readLevel();                 // 1 si jamais posé
+    void setReadLevel(int level);
+    int  presentFiles();
+
     // --- Passes d'indexation ---
     int  startRun(const QString& mode, const QString& trigger, const QString& startedAt);
     void finishRun(int runId, const QString& state, const RunCounts& counts,
@@ -123,6 +128,8 @@ public:
     // une ligne par photo (contrat, §9). Sans lui, la reponse est celle d'avant.
     // `withGps` : ajoute latitude, longitude et leur provenance (le fichier d'abord, a defaut un
     // sidecar), pour une carte. Independant de `withLibrary` : l'EXIF seul suffit.
+    QHash<QString, QString> makeOfModel();      // marque de chaque modèle (dataset)
+    QHash<QString, QString> lensShownNames();   // regroupement des objectifs (dataset)
     QJsonObject photoDataset(bool withLibrary = false, bool withGps = false);
 
     // --- Bibliotheque (contrat morfphoto-library/1) -------------------------------

@@ -5,6 +5,9 @@
  */
 
 #include "morfphoto/PhotoRepository.h"
+#include <QRegularExpression>
+#include <QSet>
+#include <QHash>
 #include "morfphoto/PhotoSchema.h"
 
 #include <QSqlQuery>
@@ -419,6 +422,28 @@ void PhotoRepository::markMissing(const QVector<int>& fileIds, const QString& no
         binds);
 }
 
+// --- Méta du catalogue -------------------------------------------------------
+
+int PhotoRepository::readLevel() {
+    QSqlQuery q(db());
+    if (!q.exec(QStringLiteral("SELECT value FROM meta WHERE key = 'read_level'")) || !q.next())
+        return 1;
+    return qMax(1, q.value(0).toString().toInt());
+}
+
+void PhotoRepository::setReadLevel(int level) {
+    QSqlQuery q(db());
+    run(q, QStringLiteral("INSERT INTO meta (key, value) VALUES ('read_level', ?) "
+                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value"),
+        {QString::number(level)});
+}
+
+int PhotoRepository::presentFiles() {
+    QSqlQuery q(db());
+    return (q.exec(QStringLiteral("SELECT COUNT(*) FROM files WHERE state='present'")) && q.next())
+               ? q.value(0).toInt() : 0;
+}
+
 // --- Passes -----------------------------------------------------------------
 
 int PhotoRepository::startRun(const QString& mode, const QString& trigger,
@@ -664,12 +689,202 @@ QJsonArray PhotoRepository::years() {
     return arr;
 }
 
+namespace {
+
+// Clé de comparaison d'un objectif : casse et espaces ne distinguent pas deux objectifs, et « 24.0 »
+// vaut « 24 » (partie décimale nulle). Même règle que Sillage.
+QString lensKey(const QString& lens) {
+    const QString f = lens.toLower();
+    QString out;
+    for (int i = 0; i < f.size(); ++i) {
+        const QChar c = f[i];
+        if (c.isSpace()) continue;
+        if (c == QLatin1Char('.') && i > 0 && f[i - 1].isDigit()) {
+            int j = i + 1;
+            while (j < f.size() && f[j] == QLatin1Char('0')) ++j;
+            if (j > i + 1 && (j == f.size() || !f[j].isDigit())) { i = j - 1; continue; }
+        }
+        out += c;
+    }
+    return out;
+}
+
+// Un téléphone a plusieurs caméras (« Pixel 7 Pro back camera 6.81mm f/1.85 ») : un seul équipement,
+// nommé d'après le téléphone.
+QString lensGroupName(const QString& lens) {
+    static const QRegularExpression phone(
+        QStringLiteral("^\\s*(.+?)\\s+(?:back|rear|front)\\s+camera\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = phone.match(lens);
+    return m.hasMatch() ? m.captured(1).trimmed() : lens;
+}
+
+// « ---- » : Sony l'écrit quand aucun objectif ne parle au boîtier. Ce n'est pas un objectif.
+bool isNoLens(const QString& lens) {
+    const QString t = lens.trimmed();
+    return !t.isEmpty() && t.indexOf(QRegularExpression(QStringLiteral("[^-]"))) < 0;
+}
+
+// Un numéro de série exploitable : « 0 » ou « 00000000 » sont des valeurs par défaut de certains boîtiers.
+bool usableSerial(const QString& s) {
+    return s.size() >= 5 && s.indexOf(QRegularExpression(QStringLiteral("[^0 -]"))) >= 0;
+}
+
+// Nom de marque lisible (« NIKON CORPORATION » -> « Nikon »), comme Sillage. Marque inconnue : mots de société retirés.
+QString makeName(const QString& make) {
+    QString name = make.trimmed();
+    if (name.isEmpty()) return name;
+    const QString low = name.toLower();
+    static const QVector<QPair<const char*, const char*>> known = {
+        {"konica minolta", "Konica Minolta"}, {"om digital", "OM System"}, {"om system", "OM System"},
+        {"fuji", "Fujifilm"}, {"nikon", "Nikon"}, {"canon", "Canon"}, {"sony", "Sony"}, {"olympus", "Olympus"},
+        {"pentax", "Pentax"}, {"ricoh", "Ricoh"}, {"panasonic", "Panasonic"}, {"leica", "Leica"},
+        {"samsung", "Samsung"}, {"sigma", "Sigma"}, {"kodak", "Kodak"}, {"minolta", "Minolta"},
+        {"casio", "Casio"}, {"hasselblad", "Hasselblad"}, {"apple", "Apple"}, {"google", "Google"},
+        {"dji", "DJI"}, {"gopro", "GoPro"}};
+    for (const auto& k : known)
+        if (low.startsWith(QLatin1String(k.first))) return QString::fromLatin1(k.second);
+    static const QRegularExpression company(
+        QStringLiteral("[ ,]+(corporation|corp\\.?|company|co\\.?|ltd\\.?|inc\\.?|imaging)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString cut;
+    while (cut != name) { cut = name; name.remove(company); name = name.trimmed(); }
+    return name;
+}
+
+// Le modèle sans la marque en tête (« NIKON D700 » -> « D700 ») : même boîtier que « D700 ».
+QString cameraModelName(const QString& model) {
+    static const QStringList makes = {"nikon", "canon", "sony", "olympus", "fujifilm", "pentax", "panasonic", "leica",
+                                      "samsung", "ricoh", "kodak", "minolta", "konica", "sigma", "casio", "hasselblad"};
+    const QString name = model.trimmed();
+    const int space = name.indexOf(QLatin1Char(' '));
+    if (space < 0) return name;
+    if (makes.contains(name.left(space).toLower())) {
+        const QString rest = name.mid(space).trimmed();
+        if (!rest.isEmpty()) return rest;
+    }
+    return name;
+}
+
+// Mode d'exposition (nombre EXIF, indépendant de la langue) -> clé neutre. 0 = « non défini » : rien n'est dit.
+QString exposureModeKey(int code) {
+    switch (code) {
+    case 1: return QStringLiteral("manual");
+    case 2: return QStringLiteral("program");
+    case 3: return QStringLiteral("aperture_priority");
+    case 4: return QStringLiteral("shutter_priority");
+    case 5: return QStringLiteral("creative");
+    case 6: return QStringLiteral("action");
+    case 7: return QStringLiteral("portrait");
+    case 8: return QStringLiteral("landscape");
+    default: return QString();
+    }
+}
+
+// Premier style d'image que ExifTool a su nommer. « Unknown (47385) » est l'absence de nom, pas un style.
+QString pictureStyle(const QJsonObject& o) {
+    static const char* const keys[] = {"FilmMode", "PictureControlName", "CreativeStyle", "PhotoStyle",
+                                       "PictureMode", "ImageTone", "PictureStyle"};
+    for (const char* k : keys) {
+        const QString v = o.value(QLatin1String(k)).toString().trimmed();
+        if (!v.isEmpty() && !v.startsWith(QLatin1String("Unknown ("))) return v;
+    }
+    return QString();
+}
+
+} // namespace
+
+// Marque de chaque modèle : celle que portent le plus de photos de ce modèle, donnée à toutes ses photos
+// (y compris les exports qui l'ont perdue). Clé = nom du modèle sans marque.
+QHash<QString, QString> PhotoRepository::makeOfModel() {
+    QHash<QString, QHash<QString, int>> votes;
+    QSqlQuery mq(db());
+    if (mq.exec(QStringLiteral("SELECT camera_model, make, COUNT(*) FROM files WHERE ") + analyzablePredicate() +
+                QStringLiteral(" AND camera_model IS NOT NULL AND make IS NOT NULL AND TRIM(make) <> '' GROUP BY 1, 2"))) {
+        while (mq.next()) {
+            const QString brand = makeName(mq.value(1).toString());
+            if (!brand.isEmpty()) votes[cameraModelName(mq.value(0).toString())][brand] += mq.value(2).toInt();
+        }
+    }
+    QHash<QString, QString> out;
+    for (auto m = votes.constBegin(); m != votes.constEnd(); ++m) {
+        QString best; int bestN = -1;
+        for (auto b = m.value().constBegin(); b != m.value().constEnd(); ++b)
+            if (b.value() > bestN || (b.value() == bestN && b.key() < best)) { best = b.key(); bestN = b.value(); }
+        out.insert(m.key(), best);
+    }
+    return out;
+}
+
+// Un objectif écrit de plusieurs façons est un seul objectif ; le nom affiché est celui que ExifTool
+// donne aussi comme LensID (son nom complet), sinon l'écriture la plus fréquente. Deux noms qui partagent un
+// numéro de série d'objectif sont un même objectif. Rien n'est modifié dans le catalogue.
+// Clé = lensKey(lensGroupName(texte brut)) ; valeur = nom affiché.
+QHash<QString, QString> PhotoRepository::lensShownNames() {
+    struct Row { QString text, serial, id; int n; };
+    QVector<Row> rows;
+    QSqlQuery lq(db());
+    // json_extract : lecture du JSON brut gardé avec chaque photo (niveau de lecture 2 pour les numéros de série).
+    if (!lq.exec(QStringLiteral(
+            "SELECT lens, CASE WHEN json_valid(raw_exif) THEN CAST(json_extract(raw_exif, '$.LensSerialNumber') AS TEXT) END, "
+            "CASE WHEN json_valid(raw_exif) THEN CAST(json_extract(raw_exif, '$.LensID') AS TEXT) END, COUNT(*) "
+            "FROM files f WHERE ") + analyzablePredicate() +
+            QStringLiteral(" AND lens IS NOT NULL AND TRIM(lens) <> '' GROUP BY 1, 2, 3"))) {
+        qWarning() << "morfPhoto: regroupement des objectifs impossible" << lq.lastError().text();
+        return {};
+    }
+    while (lq.next())
+        rows.push_back({lensGroupName(lq.value(0).toString()), lq.value(1).toString().trimmed(),
+                        lensGroupName(lq.value(2).toString().trimmed()), lq.value(3).toInt()});
+
+    QHash<QString, QString> parent;   // union-find sur les clés d'objectif
+    auto root = [&parent](QString k) { while (parent.value(k, k) != k) k = parent.value(k); return k; };
+    QHash<QString, QString> bySerial;
+    for (const Row& r : rows) {
+        const QString key = lensKey(r.text);
+        parent.insert(key, parent.value(key, key));
+        if (!r.id.isEmpty() && !isNoLens(r.text)) {
+            const QString idKey = lensKey(r.id);
+            parent.insert(idKey, parent.value(idKey, idKey));
+            if (root(idKey) != root(key)) parent[root(key)] = root(idKey);
+        }
+        if (!usableSerial(r.serial)) continue;
+        const auto seen = bySerial.constFind(r.serial);
+        if (seen == bySerial.constEnd()) bySerial.insert(r.serial, key);
+        else if (root(key) != root(seen.value())) parent[root(key)] = root(seen.value());
+    }
+    QHash<QString, QHash<QString, int>> spellings;   // groupe -> écriture -> photos
+    QHash<QString, QSet<QString>> idKeys;
+    for (const Row& r : rows) {
+        spellings[root(lensKey(r.text))][r.text] += r.n;
+        if (!r.id.isEmpty()) idKeys[root(lensKey(r.text))].insert(lensKey(r.id));
+    }
+    QHash<QString, QString> shownOf;
+    for (auto g = spellings.constBegin(); g != spellings.constEnd(); ++g) {
+        QString best; int bestN = -1; bool bestId = false;
+        for (auto w = g.value().constBegin(); w != g.value().constEnd(); ++w) {
+            const bool isId = idKeys.value(g.key()).contains(lensKey(w.key()));
+            const bool better = best.isNull() || (isId != bestId ? isId
+                : (w.value() > bestN || (w.value() == bestN && w.key() < best)));
+            if (better) { best = w.key(); bestN = w.value(); bestId = isId; }
+        }
+        shownOf.insert(g.key(), best.trimmed());
+    }
+    QHash<QString, QString> out;
+    for (auto it = parent.constBegin(); it != parent.constEnd(); ++it)
+        out.insert(it.key(), shownOf.value(root(it.key())));
+    return out;
+}
+
 QJsonObject PhotoRepository::photoDataset(bool withLibrary, bool withGps) {
     // Dictionnaires : chaque chaine repetee (boitier, objectif, type) n'est stockee
     // qu'une fois ; les colonnes ne portent que son index. Un QHash retient l'index
     // deja attribue, un QJsonArray garde l'ordre d'apparition (l'index EST la position).
     QJsonArray camDict, lensDict, typeDict, ctxDict, subjDict;
     QHash<QString, int> camIdx, lensIdx, typeIdx, ctxIdx, subjIdx;
+    QJsonArray modeDict, styleDict;
+    QHash<QString, int> modeIdx, styleIdx;
+    QJsonArray expMode, picStyle;   // façon de prendre la photo (balises ExifTool, niveau de lecture 2)
     auto intern = [](const QVariant& v, QJsonArray& dict, QHash<QString, int>& idx) -> QJsonValue {
         if (v.isNull())
             return QJsonValue::Null;   // valeur absente preservee (jamais un index bidon)
@@ -713,6 +928,8 @@ QJsonObject PhotoRepository::photoDataset(bool withLibrary, bool withGps) {
             principalKeywords[kq.value(0).toInt()] << kq.value(1).toString();
     }
 
+    const QHash<QString, QString> lensShown = lensShownNames();
+    const QHash<QString, QString> makeOf = makeOfModel();
     QSqlQuery q(db());
     // Un seul parcours des photos presentes ; ordre chronologique stable et utile.
     // filename et size ne sont PAS exposes : ils servent uniquement a calculer
@@ -738,6 +955,9 @@ QJsonObject PhotoRepository::photoDataset(bool withLibrary, bool withGps) {
         sql += QStringLiteral(
             ", COALESCE(f.latitude, lf.gps_latitude), COALESCE(f.longitude, lf.gps_longitude), "
             "CASE WHEN f.latitude IS NOT NULL AND f.longitude IS NOT NULL THEN 'file' ELSE lf.gps_source END");
+    // Balises brutes (style de prise de vue) : EN DERNIER, après la position, pour ne pas décaler les rangs.
+    const int rawIdx = gpsBase + (withGps ? 3 : 0);
+    sql += QStringLiteral(", f.raw_exif");
     sql += QStringLiteral(" FROM files f LEFT JOIN folder_contexts c ON c.directory = f.directory");
     if (withLibrary || withGps)
         sql += QStringLiteral(" LEFT JOIN library_files lf ON lf.file_id = f.id");
@@ -750,8 +970,36 @@ QJsonObject PhotoRepository::photoDataset(bool withLibrary, bool withGps) {
     q.exec(sql);
     while (q.next()) {
         takenAt.append(num(q.value(0)));
-        camera.append(intern(q.value(1), camDict, camIdx));
-        lens.append(intern(q.value(2), lensDict, lensIdx));
+        {
+            // Boîtier : marque devant le modèle (« Nikon Z6 »), sauf si le modèle la porte déjà.
+            QVariant cv = q.value(1);
+            if (!cv.isNull()) {
+                const QString model = cameraModelName(cv.toString());
+                const QString brand = makeOf.value(model);
+                cv = (brand.isEmpty() || model.startsWith(brand, Qt::CaseInsensitive))
+                         ? model : brand + QLatin1Char(' ') + model;
+            }
+            camera.append(intern(cv, camDict, camIdx));
+        }
+        {
+            const QJsonObject raw = QJsonDocument::fromJson(q.value(rawIdx).toString().toUtf8()).object();
+            const QString mode = exposureModeKey(qRound(raw.value(QLatin1String("ExposureProgram")).toDouble()));
+            expMode.append(intern(mode.isEmpty() ? QVariant() : QVariant(mode), modeDict, modeIdx));
+            const QString style = pictureStyle(raw);
+            picStyle.append(intern(style.isEmpty() ? QVariant() : QVariant(style), styleDict, styleIdx));
+        }
+        {
+            QVariant lv = q.value(2);
+            if (!lv.isNull()) {
+                const QString raw = lv.toString();
+                if (isNoLens(raw)) lv = QVariant();   // « ---- » : aucun objectif déclaré
+                else {
+                    const auto shown = lensShown.constFind(lensKey(lensGroupName(raw)));
+                    if (shown != lensShown.constEnd()) lv = shown.value();
+                }
+            }
+            lens.append(intern(lv, lensDict, lensIdx));
+        }
         fileType.append(intern(q.value(3), typeDict, typeIdx));
         focal.append(num(q.value(4)));
         focal35.append(num(q.value(5)));
@@ -807,6 +1055,7 @@ QJsonObject PhotoRepository::photoDataset(bool withLibrary, bool withGps) {
         {"iso", iso}, {"shutter_speed_s", shutterS}, {"folder_id", folder},
         {"context", context}, {"subject", subject},
         {"fingerprint", fingerprint},
+        {"exposure_mode", expMode}, {"picture_style", picStyle},
     };
     if (withLibrary) {
         columns.insert(QStringLiteral("rating"), libRating);
@@ -828,6 +1077,7 @@ QJsonObject PhotoRepository::photoDataset(bool withLibrary, bool withGps) {
     QJsonObject dictionaries{
         {"camera", camDict}, {"lens", lensDict}, {"file_type", typeDict},
         {"context", ctxDict}, {"subject", subjDict},
+        {"exposure_mode", modeDict}, {"picture_style", styleDict},
     };
     if (withGps)
         dictionaries.insert(QStringLiteral("gps_source"), gpsDict);

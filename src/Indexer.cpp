@@ -6,6 +6,7 @@
 
 #include "morfphoto/Indexer.h"
 #include "morfphoto/PhotoRepository.h"
+#include "morfphoto/PhotoSchema.h"
 #include "morfphoto/ExifExtractor.h"
 #include "morfphoto/PhotoScanner.h"
 #include "morfphoto/ContextFile.h"
@@ -55,6 +56,8 @@ int Indexer::run(IndexMode mode, const QVector<int>& folderIds, const QString& t
         ? qint64(prevRun.value(QStringLiteral("files_seen")).toDouble())
         : 0;
 
+    // Une passe qui démarre sur un catalogue vide lit chaque photo au niveau courant.
+    const bool startedEmpty = m_repo->presentFiles() == 0;
     const int runId = m_repo->startRun(indexModeName(mode), trigger, nowIso());
     RunCounts counts;
 
@@ -113,6 +116,9 @@ int Indexer::run(IndexMode mode, const QVector<int>& folderIds, const QString& t
     const QString finalState = interrupted ? QStringLiteral("interrupted")
                                            : QStringLiteral("done");
     m_repo->finishRun(runId, finalState, counts, nowIso());
+    // Toutes les photos ont été lues à ce niveau : passe complète sur tous les dossiers, ou première passe.
+    if (!interrupted && ((mode == IndexMode::Full && folderIds.isEmpty()) || startedEmpty))
+        m_repo->setReadLevel(kReadLevel);
 
     {
         QMutexLocker lock(&m_stateMutex);
