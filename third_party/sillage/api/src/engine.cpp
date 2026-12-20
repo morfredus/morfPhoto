@@ -66,6 +66,21 @@ Summary Engine::summary(const Filter& f) const {
     return summarize(d, select(d, f));
 }
 
+Breakdown Engine::breakdown(const Filter& f, Dim dim, std::size_t limit) const {
+    const Dataset& d = data_ ? *data_ : emptyDataset();
+    return breakdownOf(d, select(d, f), dim, limit);
+}
+
+Overview Engine::overview(const Filter& f) const {
+    const Dataset& d = data_ ? *data_ : emptyDataset();
+    return overviewOf(d, select(d, f));
+}
+
+std::vector<CountRow> Engine::topFocals(const Filter& f, std::size_t limit) const {
+    const Dataset& d = data_ ? *data_ : emptyDataset();
+    return topFocalLengths(d, select(d, f), limit);
+}
+
 Places Engine::places(const Filter& f, double step) const {
     const Dataset& d = data_ ? *data_ : emptyDataset();
     return placesOf(d, select(d, f), step);

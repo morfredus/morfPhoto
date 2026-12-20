@@ -53,7 +53,7 @@ constexpr MeasureName kMeasures[] = {
     {"picked_rate", Measure::PickedRate},
     {"keyword_rate", Measure::KeywordRate}};
 
-constexpr const char* kOperations[] = {"describe", "load", "count", "histogram", "matrix", "summary", "compare", "profile", "profile_changes", "profile_by_context", "quality", "places", "drift", "timeline", "set_context_rules", "context_rules", "keyword_usage"};
+constexpr const char* kOperations[] = {"describe", "load", "count", "histogram", "matrix", "summary", "compare", "profile", "profile_changes", "profile_by_context", "quality", "places", "drift", "timeline", "overview", "breakdown", "top_focals", "set_context_rules", "context_rules", "keyword_usage"};
 
 const Dim* dimByName(const std::string& n) {
     for (const DimName& e : kDims) if (n == e.name) return &e.dim;
@@ -112,7 +112,20 @@ Filter readQuery(const json& q) {
             if (!v.is_object()) fail("bad_request", "filters must be an object");
             for (const auto& fe : v.items()) {
                 const std::string& name = fe.key();
-                if (name == "year" && fe.value().is_object()) {  // a period rather than a list of years
+                if (name == "place") {  // grid squares: {"step":0.1,"cells":[[lat_index,lon_index],...]}
+                    const json& pv = fe.value();
+                    if (!pv.is_object() || !pv.contains("cells") || !pv["cells"].is_array()) fail("bad_request", "filters.place must be {step, cells}");
+                    if (pv.contains("step")) {
+                        if (!pv["step"].is_number() || pv["step"].get<double>() < 0.0001 || pv["step"].get<double>() > 90)
+                            fail("bad_request", "filters.place.step must be a number of degrees between 0.0001 and 90");
+                        f.placeStep = pv["step"].get<double>();
+                    }
+                    for (const json& c : pv["cells"]) {
+                        if (!c.is_array() || c.size() != 2 || !c[0].is_number_integer() || !c[1].is_number_integer())
+                            fail("bad_request", "filters.place.cells holds [lat_index, lon_index] pairs of whole numbers");
+                        f.placeCells.emplace_back(c[0].get<std::int64_t>(), c[1].get<std::int64_t>());
+                    }
+                } else if (name == "year" && fe.value().is_object()) {  // a period rather than a list of years
                     const json& p = fe.value();
                     if (p.contains("from")) f.yearFrom = p["from"].get<int>();
                     if (p.contains("to")) f.yearTo = p["to"].get<int>();
@@ -148,6 +161,11 @@ json writeQuery(const Filter& f) {
         for (const Range& r : entry.second) list.push_back({{"min", r.min}, {"max", r.max}, {"label", r.label}});
         for (const NumName& e : kNums)
             if (e.dim == entry.first) filters[e.name] = list;
+    }
+    if (!f.placeCells.empty()) {
+        json cells = json::array();
+        for (const auto& c : f.placeCells) cells.push_back({c.first, c.second});
+        filters["place"] = {{"step", f.placeStep}, {"cells", cells}};
     }
     if (f.yearFrom || f.yearTo) {
         json period = json::object();
@@ -444,6 +462,37 @@ std::string Engine::call(std::string_view text) {
                                  {"edited_rate", statJson(y.edited)}, {"rejected_rate", statJson(y.rejected)}, {"keyword_known", y.keywordKnown}});
             for (const KeywordYears& k : dr.keywords) words.push_back({{"keyword", k.keyword}, {"photos", k.photos}, {"per_year", k.perYear}});
             return reply(true, {{"years", years}, {"keywords", words}});
+        }
+        if (op == "overview") {
+            const Overview o = overview(query("query"));
+            return reply(true, {{"photos", o.photos}, {"first", o.first}, {"last", o.last}, {"cameras", o.cameras}, {"lenses", o.lenses},
+                                {"focal_lengths", o.focalLengths}, {"exif_usable", o.exifUsable}, {"incomplete", o.incomplete}, {"with_library", o.withLibrary}});
+        }
+        if (op == "breakdown") {
+            if (!req.contains("dim") || !req["dim"].is_string()) fail("bad_request", "dim is required");
+            const Dim* dm = dimByName(req["dim"].get<std::string>());
+            if (!dm) fail("bad_request", "unknown dimension: " + req["dim"].get<std::string>());
+            std::size_t limit = 15;
+            if (req.contains("limit")) {
+                if (!req["limit"].is_number_integer() || req["limit"].get<int>() < 1 || req["limit"].get<int>() > 500)
+                    fail("bad_request", "limit must be a whole number from 1 to 500");
+                limit = static_cast<std::size_t>(req["limit"].get<int>());
+            }
+            const Breakdown b = breakdown(query("query"), *dm, limit);
+            json rows = json::array();
+            for (const BreakdownRow& r : b.rows)
+                rows.push_back({{"key", r.label}, {"photos", r.photos}, {"average_rating", statJson(r.rating)},
+                                {"edited_rate", statJson(r.edited)}, {"rejected_rate", statJson(r.rejected)}});
+            return reply(true, {{"total", b.total}, {"rows", rows}});
+        }
+        if (op == "top_focals") {
+            std::size_t limit = 12;
+            if (req.contains("limit")) {
+                if (!req["limit"].is_number_integer() || req["limit"].get<int>() < 1 || req["limit"].get<int>() > 200)
+                    fail("bad_request", "limit must be a whole number from 1 to 200");
+                limit = static_cast<std::size_t>(req["limit"].get<int>());
+            }
+            return reply(true, {{"rows", rowsJson(topFocals(query("query"), limit))}});
         }
         if (op == "timeline") {
             const Timeline tl = timeline(query("query"));

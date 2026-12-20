@@ -3,6 +3,14 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.29.0] - 2026-12-20
+
+### Added
+
+- `GET /api/v1/photos/dataset?with=dictionaries` returns the names (cameras, lenses, contexts...) without the columns. A page that computes through the analysis engine needs the names only, and the full dataset weighs several MB (4 MB for 26,000 photos).
+- The dictionaries-only dataset is kept until the catalog revision changes: the first call still scans the catalog (about 3.5 s for 26,000 photos), the next ones answer in a millisecond.
+- The engine answers more operations through `POST /api/v1/analysis`: `overview`, `top_focals`, `breakdown`, and a `place` filter (see the Sillage API document).
+
 ## [0.28.0] - 2026-12-20
 
 ### Added

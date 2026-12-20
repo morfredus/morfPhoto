@@ -53,6 +53,9 @@ public:
     Summary summary(const Filter& filter) const;
     // Where, how the years differ, and which cameras were used when (see analysis.h).
     Places places(const Filter& filter, double step) const;
+    Overview overview(const Filter& filter) const;
+    Breakdown breakdown(const Filter& filter, Dim dim, std::size_t limit) const;
+    std::vector<CountRow> topFocals(const Filter& filter, std::size_t limit) const;
     Drift drift(const Filter& filter, std::size_t topKeywords = 10) const;
     Timeline timeline(const Filter& filter) const;
     Quality quality(const Filter& filter) const;

@@ -58,6 +58,10 @@ struct Filter {
     std::vector<std::string> excludedCameras;
     std::vector<std::string> ownedCameras;
     bool dropUnknownCamera = false;
+    // Places: grid squares of `placeStep` degrees (see `placesOf`), named by the index of their south-west corner. A photo
+    // passes when its position is known and falls in one of them. No cell: no filter.
+    double placeStep = 0.1;
+    std::vector<std::pair<std::int64_t, std::int64_t>> placeCells;
 };
 
 // The rows (indices into the dataset) that pass a filter, in dataset order.
@@ -133,6 +137,35 @@ struct Places {
     std::size_t located = 0;  // of which with a known position
     std::vector<PlaceCell> cells;  // most photos first, equal counts in grid order
 };
+// What the first tiles of a page say about a selection: the period it covers (first and last day, "YYYY-MM-DD", empty without a known
+// date), how many different cameras, lenses and focal lengths (whole millimetres) it holds, the shots whose camera is known along with
+// at least one exposure setting, and the shots missing a focal length, an aperture or an ISO.
+struct Overview {
+    std::size_t photos = 0;
+    std::string first, last;
+    std::size_t cameras = 0, lenses = 0, focalLengths = 0;
+    std::size_t exifUsable = 0, incomplete = 0;
+    std::size_t withLibrary = 0;  // shots a sidecar or an XMP speaks of (at least one version)
+};
+Overview overviewOf(const Dataset& data, const Selection& selection);
+
+// One row per value of a dimension, with what the people who sort their photos read there: the photos, the average rating, the share edited
+// and the share rejected (each with the photos it stands on). The most frequent first, at most `limit` rows; `total` is how many values exist.
+// A keyword or a color label counts the photo once per value.
+struct BreakdownRow {
+    std::string label;
+    std::size_t photos = 0;
+    Stat rating, edited, rejected;
+};
+struct Breakdown {
+    std::size_t total = 0;
+    std::vector<BreakdownRow> rows;
+};
+Breakdown breakdownOf(const Dataset& data, const Selection& selection, Dim dim, std::size_t limit);
+
+// The focal lengths most used, in whole millimetres (real focal length, as the camera wrote it), the most used first.
+std::vector<CountRow> topFocalLengths(const Dataset& data, const Selection& selection, std::size_t limit);
+
 Places placesOf(const Dataset& data, const Selection& selection, double step);
 
 // How the photos of each year differ: the figures a person reads as a curve (average rating, share edited, share rejected, each with the

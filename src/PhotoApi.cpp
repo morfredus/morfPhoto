@@ -8,6 +8,8 @@
 #include "morfphoto/PhotoModule.h"
 
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QDate>
@@ -246,8 +248,27 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
             // bibliotheque, `gps` la position (carte) ; sans option, rien ne change.
             const QStringList with = query.queryItemValue(QStringLiteral("with")).split(QLatin1Char(','), Qt::SkipEmptyParts);
             for (const QString& w : with)
-                if (w != QLatin1String("library") && w != QLatin1String("gps"))
-                    return error(400, QStringLiteral("bad_request"), QStringLiteral("`with` : library, gps"));
+                if (w != QLatin1String("library") && w != QLatin1String("gps") && w != QLatin1String("dictionaries"))
+                    return error(400, QStringLiteral("bad_request"), QStringLiteral("`with` : library, gps, dictionaries"));
+            // `dictionaries` : les noms (boitiers, objectifs...) sans les colonnes. Une page qui calcule par
+            // le moteur d'analyse n'a besoin que des noms, et le jeu complet pese plusieurs Mo. Construire
+            // les dictionnaires parcourt tout le catalogue (3 a 4 s pour 26 000 photos) : la reponse est
+            // gardee tant que la revision du catalogue ne change pas.
+            if (with.contains(QStringLiteral("dictionaries"))) {
+                static QMutex cacheLock;
+                static QString cachedRevision, cachedKey;
+                static QJsonObject cached;
+                const QString key = with.join(QLatin1Char(','));
+                const QString revision = m_module->catalogRevision();
+                QMutexLocker lock(&cacheLock);
+                if (revision.isEmpty() || cachedRevision != revision || cachedKey != key) {
+                    QJsonObject ds = m_module->photoDataset(with.contains(QStringLiteral("library")),
+                                                            with.contains(QStringLiteral("gps")));
+                    ds.remove(QStringLiteral("columns"));
+                    cached = ds; cachedRevision = revision; cachedKey = key;
+                }
+                return ok(cached);
+            }
             return ok(m_module->photoDataset(with.contains(QStringLiteral("library")),
                                              with.contains(QStringLiteral("gps"))));
         }
