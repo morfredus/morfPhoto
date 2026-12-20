@@ -3,6 +3,29 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.28.0] - 2026-12-20
+
+### Added
+
+- The Sillage engine (indexing and analysis, C++17 without Qt) is embedded as a static library, vendored in `third_party/sillage` (`scripts/sync-sillage.sh` or `.ps1`, `cmake/sillage.cmake`). morfPhoto stays the always-on service; Sillage is not a service of its own.
+- Indexing passes run through the engine by default: same loop, same progress in `/status` and `/api/v1/index/status`, same cancellation (the engine stops between two files when the service stops and keeps what it read). Module setting `"indexer": "legacy"` brings the former indexer back without a rebuild.
+- `POST /api/v1/analysis`: one request of the engine's JSON contract in, its answer out (`count`, `histogram`, `matrix`, `summary`, `compare`, `profile`, `profile_changes`, `profile_by_context`, `quality`, ...). The photos are loaded once per catalogue revision, then every answer takes a few milliseconds. Read-only: it does not change the catalogue revision.
+- The smoke test checks that the engine reads the catalogue the Qt repository just filled.
+
+- Example configuration: `watch.interval_ms` is `1800000` (30 minutes) so that an always-on machine keeps indexing; the code default stays `0` (on demand). The existing `/etc` configuration is not touched by an update: set the value there to turn continuous indexing on.
+- The engine answers three more operations through `POST /api/v1/analysis`: `places` (position grid), `drift` (figures of each year and keywords) and `timeline` (cameras and the years they were used).
+- `GET /api/v1/index/status`: `progress.eta_seconds` (time left, from the pace of the last minute; `null` while unknown, during counting and during the sidecar phase) and `needs_reindex` (`needed`, `read_level`, `required_level`, `photos`: the catalogue was read with fewer details than the engine reads now, so a full pass is worth running). PhotoHub 0.25.0 shows both.
+
+### Changed
+
+- Sillage is linked against the system SQLite, the same copy Qt loads in the process: two copies in one process drop each other's POSIX file locks on the shared database.
+- The first engine pass over a catalogue written by the former indexer reads again every photo that has sidecars (the engine fingerprints the sidecars differently); later passes only read what changed. Measured on pi4fred over the SMB mount: 2045 photos in 403 s the first time, 4.6 s the second.
+- A full pass reads every image again but no longer the sidecars that did not move (engine side). Measured on pi4fred over the SMB mount, 296 photos: 31 s with the engine, 37 s with the former indexer (49 s before this change).
+
+### Fixed
+
+- CI and package builds install the SQLite development files (`libsqlite3-dev`, `mingw-w64-ucrt-x86_64-sqlite3`): the engine is linked against the system SQLite and the configuration stopped on "Could NOT find SQLite3" on a bare runner.
+
 ## [0.27.0] - 2026-12-16
 
 ### Added

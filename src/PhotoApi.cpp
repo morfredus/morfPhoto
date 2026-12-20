@@ -135,7 +135,8 @@ PhotoApi::Result PhotoApi::handle(const QByteArray& method, const QString& path,
 
     // Une ecriture (declarer un dossier, purger, qualifier un contexte, declencher une passe)
     // peut changer ce que les lectures renvoient : invalider les ETag deja distribues.
-    if (method != "GET")
+    // /analysis est un POST en lecture seule : il ne change rien, il garde donc le jeu de photos charge.
+    if (method != "GET" && path != QLatin1String("/api/v1/analysis"))
         m_module->bumpCatalogRevision();
 
     // ETag / 304 sur les lectures lourdes de la bibliotheque et l'export d'analyse. Le
@@ -175,6 +176,13 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
     sub = sub.mid(QStringLiteral("/api/v1").size());
     const QStringList seg = sub.split('/', Qt::SkipEmptyParts);
     const QUrlQuery query(queryString);
+
+    // ---- /analysis : le moteur Sillage repond a une requete JSON de son contrat ----
+    if (seg.size() == 1 && seg[0] == QLatin1String("analysis")) {
+        if (method != "POST")
+            return error(405, QStringLiteral("method_not_allowed"));
+        return {200, m_module->analysis(body)};
+    }
 
     // ---- /photos... ----
     if (!seg.isEmpty() && seg[0] == QLatin1String("photos")) {

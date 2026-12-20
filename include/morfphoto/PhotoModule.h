@@ -7,6 +7,7 @@
 #pragma once
 #include "morfphoto/IModule.h"
 #include "morfphoto/Indexer.h"
+#include "morfphoto/SillageIndex.h"
 #include "morfphoto/SourceManager.h"
 #include "morfphoto/ThumbnailCache.h"
 #include <memory>
@@ -70,6 +71,8 @@ public:
     // Export compact des photos presentes pour la couche d'analyse (morfAnalytics).
     // `withLibrary` : ajoute les colonnes de la bibliotheque (contrat morfphoto-library/1).
     QJsonObject photoDataset(bool withLibrary = false, bool withGps = false) const;
+    // Analyses servies par le moteur Sillage (POST /api/v1/analysis) : requete JSON -> reponse JSON.
+    QByteArray analysis(const QByteArray& request) { return m_analysis.call(request, m_dbPath, catalogRevision(), libraryEnabled()); }
 
     // --- Bibliotheque (contrat morfphoto-library/1) : eteinte tant qu'aucun fournisseur
     // de sidecars n'est configure (`sidecars.providers`). ---
@@ -175,12 +178,15 @@ private:
 
     // Configuration (lue depuis les params du module).
     QString     m_dbPath;
+    AnalysisEngine m_analysis;
     QStringList m_roots;
     // Sources SMB poussees par PhotoHub : leurs points de montage completent
     // m_roots. Persistees dans l'etat, jamais le mot de passe (voir SourceManager).
     SourceManager m_sourceManager{QStringLiteral("morfphoto")};
     QString     m_exiftoolBinary;
     bool        m_stayOpen = true;
+    bool        m_sillageIndexer = true;        // moteur d'indexation (reglage "indexer")
+    std::atomic<bool> m_stopRequested{false};   // arret du service : le moteur s'interrompt
     // Cadence de la réconciliation automatique. Défaut : 0 => passe automatique
     // DÉSACTIVÉE, indexation UNIQUEMENT à la demande (API /index ou bouton PhotoHub).
     // C'est le mode qui ne met AUCUNE pression de fond sur la machine - le choix par
@@ -229,6 +235,11 @@ private:
     qint64  m_progFilesSeen    = 0;
     qint64  m_progFilesTotal   = -1;
     bool    m_progFilesTotalFinal = false;
+    // Echantillons (ms depuis le debut de la passe, fichiers vus) de la derniere minute : l'allure
+    // recente donne le temps restant (une zone deja lue passe vite, une zone a lire est lente).
+    QVector<QPair<qint64, qint64>> m_etaSamples;
+    qint64  m_etaStartMs = 0;
+    void recordEtaSample();   // a appeler sous m_stateMutex, apres mise a jour de m_progFilesSeen
     QString m_progPhase;
     QString m_progCurrentFolder;
     int     m_lastFoldersTotal = 0;

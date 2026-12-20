@@ -43,6 +43,9 @@ if(NOT TARGET morfBeacon::morfBeacon)
     add_subdirectory(third_party/morf/beacon)
 endif()
 
+# --- Moteur Sillage (indexation et analyses, copie vendoree, liee statiquement) ---
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/sillage.cmake")
+
 # --- Bibliotheque ---------------------------------------------------------
 add_library(morfPhoto STATIC
     src/ModuleRegistry.cpp
@@ -60,6 +63,7 @@ add_library(morfPhoto STATIC
     src/LibraryMetadata.cpp               # bibliotheque : sidecars XMP (darktable, generique), fusion par champ
     src/ThumbnailCache.cpp                # vignettes de grille 400 px + cache disque
     src/PhotoModule.cpp                   # module metier : assemble tout le domaine
+    src/SillageIndex.cpp                  # passe d'indexation confiee au moteur Sillage
     src/SourceManager.cpp                 # sources SMB poussees (montage via helper privilegie)
     src/PhotoApi.cpp                      # routage /api/v1 (delegue par HttpServer)
     include/morfphoto/PhotoTypes.h
@@ -70,6 +74,7 @@ add_library(morfPhoto STATIC
     include/morfphoto/ContextFile.h
     include/morfphoto/Indexer.h
     include/morfphoto/PhotoModule.h
+    include/morfphoto/SillageIndex.h
     include/morfphoto/SourceManager.h
     include/morfphoto/PhotoApi.h
     include/morfphoto/IModule.h
@@ -89,6 +94,7 @@ target_include_directories(morfPhoto PUBLIC
 
 target_link_libraries(morfPhoto
     PUBLIC  Qt6::Core Qt6::Network Qt6::Sql Qt6::Concurrent Qt6::Gui
+    PUBLIC  sillage::index sillage::api sillage::sqlite
     PRIVATE morfBeacon::morfBeacon)
 
 # Numero de version accessible depuis le code.

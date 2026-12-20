@@ -36,6 +36,7 @@ apt-get install -y -qq --no-install-recommends \
     qt6-l10n-tools \
     libgl1-mesa-dev \
     libxkbcommon-dev \
+    libsqlite3-dev \
     libqt6sql6-sqlite
 # The sources belong to the runner's user, not to root: git refuses them otherwise.
 git config --global --add safe.directory "$PWD"
