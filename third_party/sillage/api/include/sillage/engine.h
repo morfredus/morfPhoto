@@ -51,6 +51,10 @@ public:
     Counts histogram(const Filter& filter, NumDim dim, const std::vector<Range>& ranges = {}) const;
     Matrix matrix(const Filter& filter, const Axis& rows, const Axis& cols, Measure what) const;
     Summary summary(const Filter& filter) const;
+    // Where, how the years differ, and which cameras were used when (see analysis.h).
+    Places places(const Filter& filter, double step) const;
+    Drift drift(const Filter& filter, std::size_t topKeywords = 10) const;
+    Timeline timeline(const Filter& filter) const;
     Quality quality(const Filter& filter) const;
     Profile profile(const Filter& filter) const;
     // What moved in the practice between two sets of shots (see `ProfileChange`).

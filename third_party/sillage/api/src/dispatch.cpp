@@ -53,7 +53,7 @@ constexpr MeasureName kMeasures[] = {
     {"picked_rate", Measure::PickedRate},
     {"keyword_rate", Measure::KeywordRate}};
 
-constexpr const char* kOperations[] = {"describe", "load", "count", "histogram", "matrix", "summary", "compare", "profile", "profile_changes", "profile_by_context", "quality", "set_context_rules", "context_rules", "keyword_usage"};
+constexpr const char* kOperations[] = {"describe", "load", "count", "histogram", "matrix", "summary", "compare", "profile", "profile_changes", "profile_by_context", "quality", "places", "drift", "timeline", "set_context_rules", "context_rules", "keyword_usage"};
 
 const Dim* dimByName(const std::string& n) {
     for (const DimName& e : kDims) if (n == e.name) return &e.dim;
@@ -194,7 +194,11 @@ Axis readAxis(const json& req, const char* field) {
     if (!req.contains(field) || !req[field].is_string()) fail("bad_request", std::string(field) + " is required (a dimension name)");
     const std::string name = req[field].get<std::string>();
     if (const Dim* d = dimByName(name)) return Axis::category(*d);
-    if (const NumDim* n = numByName(name)) return Axis::buckets(*n);
+    if (const NumDim* n = numByName(name)) {
+        // The caller's own buckets (a host that groups focal lengths its own way), else the engine's.
+        const std::string key = std::string(field) + "_ranges";
+        return Axis::buckets(*n, req.contains(key) ? readRanges(req[key], key) : std::vector<Range>{});
+    }
     fail("bad_request", "unknown dimension: " + name);
 }
 
@@ -419,6 +423,34 @@ std::string Engine::call(std::string_view text) {
             const Matrix m = matrix(f, readAxis(req, "rows"), readAxis(req, "cols"), what);
             if (!m.error.empty()) fail("bad_request", m.error);
             return reply(true, matrixJson(m));
+        }
+        if (op == "places") {
+            double step = 0.1;
+            if (req.contains("step")) {
+                if (!req["step"].is_number() || req["step"].get<double>() < 0.0001 || req["step"].get<double>() > 90)
+                    fail("bad_request", "step must be a number of degrees between 0.0001 and 90");
+                step = req["step"].get<double>();
+            }
+            const Places pl = places(query("query"), step);
+            json cells = json::array();
+            for (const PlaceCell& c : pl.cells) cells.push_back({{"lat_index", c.latIndex}, {"lon_index", c.lonIndex}, {"photos", c.photos}});
+            return reply(true, {{"step", pl.step}, {"total", pl.total}, {"located", pl.located}, {"cells", cells}});
+        }
+        if (op == "drift") {
+            const Drift dr = drift(query("query"));
+            json years = json::array(), words = json::array();
+            for (const YearFigures& y : dr.years)
+                years.push_back({{"year", y.year}, {"photos", y.photos}, {"average_rating", statJson(y.rating)},
+                                 {"edited_rate", statJson(y.edited)}, {"rejected_rate", statJson(y.rejected)}, {"keyword_known", y.keywordKnown}});
+            for (const KeywordYears& k : dr.keywords) words.push_back({{"keyword", k.keyword}, {"photos", k.photos}, {"per_year", k.perYear}});
+            return reply(true, {{"years", years}, {"keywords", words}});
+        }
+        if (op == "timeline") {
+            const Timeline tl = timeline(query("query"));
+            json cams = json::array();
+            for (const CameraSpanYears& c : tl.cameras)
+                cams.push_back({{"camera", c.camera}, {"shots", c.shots}, {"years", c.years}, {"first", c.first}, {"last", c.last}});
+            return reply(true, {{"first_year", tl.firstYear}, {"last_year", tl.lastYear}, {"cameras", cams}});
         }
         if (op == "keyword_usage") {
             json rows = json::array();

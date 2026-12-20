@@ -32,8 +32,11 @@ déduplication et interprétation vivent dans une couche distincte (morfAnalytic
 - **Indexe à la demande par défaut** : `watch.interval_ms` vaut `0` par défaut, donc
   aucune passe de fond - la base n'est mise à jour que sur demande (bouton PhotoHub ou
   `POST /api/v1/index`), sans aucune pression de fond sur la machine. Mettre une cadence
-  positive (ex. `86400000`, une fois par jour) pour réactiver une réconciliation
-  périodique. Une seule passe à la fois - une demande concurrente est refusée, jamais
+  positive pour réactiver une réconciliation périodique : `1800000` (30 min) convient à
+  une machine toujours allumée, comme un Pi (une passe sur 26 000 photos coûte une à deux
+  minutes de parcours de l'arbre, 69 s mesurées sur pi4fred en SMB avec l'ancien indexeur, et ne relit que ce qui a changé ; une passe
+  interrompue par un redémarrage ou une source éteinte reprend là où elle s'est arrêtée),
+  `86400000` une fois par jour pour une machine modeste. Une seule passe à la fois - une demande concurrente est refusée, jamais
   empilée.
 - **Ne détruit jamais implicitement** : un fichier disparu est marqué absent ;
   retirer un dossier est un retrait doux qui conserve son historique. La suppression

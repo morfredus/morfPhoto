@@ -66,6 +66,21 @@ Summary Engine::summary(const Filter& f) const {
     return summarize(d, select(d, f));
 }
 
+Places Engine::places(const Filter& f, double step) const {
+    const Dataset& d = data_ ? *data_ : emptyDataset();
+    return placesOf(d, select(d, f), step);
+}
+
+Drift Engine::drift(const Filter& f, std::size_t topKeywords) const {
+    const Dataset& d = data_ ? *data_ : emptyDataset();
+    return driftOf(d, select(d, f), topKeywords);
+}
+
+Timeline Engine::timeline(const Filter& f) const {
+    const Dataset& d = data_ ? *data_ : emptyDataset();
+    return cameraTimeline(d, select(d, f));
+}
+
 Quality Engine::quality(const Filter& f) const {
     const Dataset& d = data_ ? *data_ : emptyDataset();
     return sillage::quality(d, select(d, f));
