@@ -45,6 +45,8 @@
         "_comment": "Bibliotheque photo (contrat morfphoto-library/1) : lit la note, le rejet, les etiquettes, les mots-cles, 'retouchee' et les versions que les logiciels posent a cote des images. ETEINTE par defaut (liste vide) : indexation et API inchangees. 'providers' : fournisseurs actives, DANS L'ORDRE DE PRIORITE (le premier qui a une valeur l'emporte, champ par champ). Connus : 'darktable' (photo.ext.xmp, photo_NN.ext.xmp), 'xmp' (XMP generique : Lightroom, digiKam, Bridge...), 'dxo' (DxO PhotoLab, photo.ext.dop), 'lightcraft' (drapeau lc:flag ecrit dans le meme .xmp que darktable). L'XMP embarque dans l'image ('file') est lu d'office, en dernier. morfPhoto ne modifie jamais un sidecar. Activer la bibliotheque relit chaque photo une fois.",
         "providers": []
       },
+      "_comment_indexer": "Moteur d'indexation : 'sillage' (defaut, bibliotheque embarquee) ou 'legacy' (ancien indexeur, retour arriere sans recompiler). L'indexation continue tant que le service tourne a la cadence de 'watch.interval_ms' (0 = a la demande seulement).",
+      "indexer": "sillage",
       "exiftool": {
         "_comment": "ExifTool est un PREREQUIS SYSTEME, non installe par service.py : `sudo apt install libimage-exiftool-perl` (Debian/Ubuntu/Raspberry Pi OS). Sans lui, les fichiers sont indexes mais les metadonnees restent vides ; /api/v1/index/status l'annonce alors dans last_error. 'binary' : nom sur le PATH, ou chemin complet (utile sous Windows). 'stay_open' : garder un process ExifTool ouvert (bien plus rapide sur une grosse phototheque).",
         "binary": "exiftool",

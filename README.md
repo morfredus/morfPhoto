@@ -2,7 +2,7 @@
 
 *Read in another language: **English** (this document) · [Français](README.fr.md).*
 
-[![Version](https://img.shields.io/badge/version-0.27.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.28.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -63,6 +63,7 @@ GET  /api/v1/photos/{id}         one file
 GET  /api/v1/photos/summary      global counters
 GET  /api/v1/photos/cameras|lenses|focals|years
 POST /api/v1/index               trigger a pass (async): {"mode":"incremental|full"}
+POST /api/v1/analysis            analysis engine (Sillage): one JSON request of its contract, one JSON answer (read-only)
 GET  /api/v1/index/status        indexing state + last run
                                  (progress.phase, files_seen, files_total, files_total_final, percent;
                                   percent adapts until files_total_final is true)

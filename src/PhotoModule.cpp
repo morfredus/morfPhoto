@@ -6,6 +6,7 @@
 
 #include "morfphoto/PhotoModule.h"
 #include "morfphoto/PhotoRepository.h"
+#include "morfphoto/PhotoSchema.h"
 #include "morfphoto/ExifExtractor.h"
 #include "morfphoto/PhotoScanner.h"
 #include "morfphoto/ContextFile.h"
@@ -14,6 +15,7 @@
 
 #include <QTimer>
 #include <QtConcurrent>
+#include "morfphoto/SillageIndex.h"
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -65,6 +67,9 @@ PhotoModule::PhotoModule(const QString& id, const QJsonObject& params, QObject* 
     m_probeTimeoutMs = watch.value(QStringLiteral("availability_timeout_ms")).toInt(m_probeTimeoutMs);
 
     const QJsonObject exif = params.value(QStringLiteral("exiftool")).toObject();
+    // Moteur d'indexation : "sillage" (defaut, bibliotheque embarquee) ou "legacy" (ancien Indexer,
+    // garde le temps de valider le moteur en production, retour arriere par simple reglage).
+    m_sillageIndexer = params.value(QStringLiteral("indexer")).toString(QStringLiteral("sillage")) != QLatin1String("legacy");
     m_exiftoolBinary = exif.value(QStringLiteral("binary")).toString(QStringLiteral("exiftool"));
     m_stayOpen       = exif.value(QStringLiteral("stay_open")).toBool(true);
 
@@ -159,6 +164,7 @@ bool PhotoModule::start() {
         triggerIndex(IndexMode::Incremental, {}, QStringLiteral("watch"));
     }
 
+    m_stopRequested = false;
     m_started = true;
     return true;
 }
@@ -170,6 +176,8 @@ void PhotoModule::stop() {
         m_watchTimer->deleteLater();
         m_watchTimer = nullptr;
     }
+    // Demander au moteur de s'arreter entre deux fichiers (la passe garde ce qu'elle a lu), puis attendre.
+    m_stopRequested = true;
     // Attendre la fin d'une passe éventuellement en cours avant de fermer la base.
     if (m_pass.isRunning())
         m_pass.waitForFinished();
@@ -205,6 +213,8 @@ QJsonObject PhotoModule::triggerIndex(IndexMode mode, const QVector<int>& folder
         m_progFilesSeen    = 0;
         m_progFilesTotal   = -1;
         m_progFilesTotalFinal = false;
+        m_etaSamples.clear();
+        m_etaStartMs = QDateTime::currentMSecsSinceEpoch();
         m_progPhase        = QStringLiteral("indexing");
         m_progCurrentFolder.clear();
     }
@@ -231,33 +241,61 @@ void PhotoModule::doPass(IndexMode mode, QVector<int> folderIds, QString trigger
     }
     QString error;
     {
-        // Connexion et process ExifTool PROPRES à ce thread de passe.
-        PhotoRepository repo(QStringLiteral("morfphoto:index:%1").arg(pass));
-        if (repo.open(m_dbPath)) {
-            ExifExtractor extractor(m_exiftoolBinary, m_stayOpen);
-            extractor.setLibraryTags(libraryEnabled());   // XMP embarque pour le fournisseur « file »
-            extractor.open();
-            Indexer indexer(&repo, &extractor, roots, m_probeTimeoutMs);
-            indexer.setLibraryProviders(m_libraryProviders);
-            // Relais de progression : l'Indexer rappelle depuis CE thread ; on recopie
-            // sous verrou dans les membres lus par observableState() (thread HTTP).
-            indexer.setProgressCallback([this](const IndexProgress& p) {
-                QMutexLocker lock(&m_stateMutex);
-                m_progFoldersDone   = p.foldersDone;
-                m_progFoldersTotal  = p.foldersTotal;
-                m_progFilesSeen     = p.filesSeen;
-                m_progFilesTotal    = p.filesTotal;
-                m_progFilesTotalFinal = p.filesTotalFinal;
-                m_progPhase         = p.phase;
-                m_progCurrentFolder = p.currentFolder;
-            });
-            indexer.run(mode, folderIds, trigger);
-            extractor.close();
-            const QJsonObject st = indexer.state();
-            if (!st.value(QStringLiteral("last_error")).isNull())
-                error = st.value(QStringLiteral("last_error")).toString();
+        if (m_sillageIndexer) {
+            // Le moteur ouvre sa propre connexion et son propre ExifTool dans ce thread de passe.
+            SillagePassParams sp;
+            sp.dbPath = m_dbPath;
+            sp.roots = roots;
+            sp.providers = m_libraryProviders;
+            sp.exiftoolBinary = m_exiftoolBinary;
+            sp.stayOpen = m_stayOpen;
+            sp.probeTimeoutMs = m_probeTimeoutMs;
+            sp.full = (mode == IndexMode::Full);
+            sp.trigger = trigger;
+            sp.folderIds = folderIds;
+            error = runSillagePass(sp,
+                [this](const sillage::IndexProgress& p) {
+                    QMutexLocker lock(&m_stateMutex);
+                    m_progFoldersDone     = p.foldersDone;
+                    m_progFoldersTotal    = p.foldersTotal;
+                    m_progFilesSeen       = static_cast<qint64>(p.filesSeen);
+                    m_progFilesTotal      = static_cast<qint64>(p.filesTotal);
+                    m_progFilesTotalFinal = p.filesTotalFinal;
+                    m_progPhase           = QString::fromStdString(p.phase);
+                    m_progCurrentFolder   = QString::fromStdString(p.currentFolder);
+                    recordEtaSample();
+                },
+                [this]() { return m_stopRequested.load(); });
         } else {
-            error = QStringLiteral("ouverture de la base impossible pour la passe");
+            // Connexion et process ExifTool PROPRES à ce thread de passe.
+            PhotoRepository repo(QStringLiteral("morfphoto:index:%1").arg(pass));
+            if (repo.open(m_dbPath)) {
+                ExifExtractor extractor(m_exiftoolBinary, m_stayOpen);
+                extractor.setLibraryTags(libraryEnabled());   // XMP embarque pour le fournisseur « file »
+                extractor.open();
+                Indexer indexer(&repo, &extractor, roots, m_probeTimeoutMs);
+                indexer.setLibraryProviders(m_libraryProviders);
+                // Relais de progression : l'Indexer rappelle depuis CE thread ; on recopie
+                // sous verrou dans les membres lus par observableState() (thread HTTP).
+                indexer.setProgressCallback([this](const IndexProgress& p) {
+                    QMutexLocker lock(&m_stateMutex);
+                    m_progFoldersDone   = p.foldersDone;
+                    m_progFoldersTotal  = p.foldersTotal;
+                    m_progFilesSeen     = p.filesSeen;
+                    m_progFilesTotal    = p.filesTotal;
+                    m_progFilesTotalFinal = p.filesTotalFinal;
+                    m_progPhase         = p.phase;
+                    m_progCurrentFolder = p.currentFolder;
+                    recordEtaSample();
+                });
+                indexer.run(mode, folderIds, trigger);
+                extractor.close();
+                const QJsonObject st = indexer.state();
+                if (!st.value(QStringLiteral("last_error")).isNull())
+                    error = st.value(QStringLiteral("last_error")).toString();
+            } else {
+                error = QStringLiteral("ouverture de la base impossible pour la passe");
+            }
         }
     }
     qint64 startEpoch = 0, filesSeen = 0;
@@ -278,6 +316,13 @@ void PhotoModule::doPass(IndexMode mode, QVector<int> folderIds, QString trigger
     // telemetrie muette ne doit pas peser sur l'indexation. On est deja dans le
     // thread de passe, la synchronicite du POST (timeout court) est sans impact.
     reportIndexActivity(startEpoch, filesSeen, foldersTotal, error);
+}
+
+void PhotoModule::recordEtaSample() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch() - m_etaStartMs;
+    m_etaSamples.append({now, m_progFilesSeen});
+    while (m_etaSamples.size() > 2 && now - m_etaSamples.first().first > 60000)
+        m_etaSamples.removeFirst();
 }
 
 QJsonObject PhotoModule::observableState() const {
@@ -317,7 +362,31 @@ QJsonObject PhotoModule::observableState() const {
             prog["files_total"] = QJsonValue(QJsonValue::Null);
             prog["percent"]     = QJsonValue(QJsonValue::Null);
         }
+        // Temps restant : allure de la derniere minute (pas celle de toute la passe). Absent tant
+        // que c'est trop tot pour dire quelque chose, ou pendant le comptage et la phase des sidecars.
+        QJsonValue eta = QJsonValue::Null;
+        if (m_progFilesTotal > m_progFilesSeen && m_progPhase == QLatin1String("indexing") && m_etaSamples.size() >= 2) {
+            const qint64 span  = m_etaSamples.last().first  - m_etaSamples.first().first;
+            const qint64 moved = m_etaSamples.last().second - m_etaSamples.first().second;
+            if (span >= 5000 && moved > 0)
+                eta = static_cast<double>((m_progFilesTotal - m_progFilesSeen) * span / moved / 1000);
+        }
+        prog["eta_seconds"] = eta;
         o["progress"] = prog;
+    }
+
+    // Catalogue lu avec moins de details que ce que le moteur sait lire maintenant : le dire,
+    // pour que PhotoHub propose la reindexation complete (les infos manquantes n'arrivent que par la).
+    if (!m_indexing && m_readRepo) {
+        const int required = m_sillageIndexer ? sillage::kReadLevel : kReadLevel;
+        const int current  = m_readRepo->readLevel();
+        const int photos   = m_readRepo->presentFiles();
+        QJsonObject re;
+        re["needed"]         = photos > 0 && current < required;
+        re["read_level"]     = current;
+        re["required_level"] = required;
+        re["photos"]         = photos;
+        o["needs_reindex"] = re;
     }
 
     // Cadence de l'indexation automatique : de quoi savoir, côté client, si une

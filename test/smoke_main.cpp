@@ -28,6 +28,7 @@
 #include "morfphoto/PhotoRepository.h"
 #include "morfphoto/ExifExtractor.h"
 #include "morfphoto/Indexer.h"
+#include "morfphoto/SillageIndex.h"
 #include "morfphoto/ContextFile.h"
 #include "morfphoto/SmbSourceNaming.h"
 #include "morfphoto/OriginCheck.h"
@@ -361,6 +362,13 @@ int main(int argc, char** argv) {
     // Persistance à travers un « reboot » : fermer puis rouvrir la base (le fichier
     // SQLite survit ; morfAnalytics re-lira ces photos). Support toujours absent.
     repo.close();
+    // --- Moteur Sillage : il lit la base que le depot Qt vient de remplir ---
+    {
+        AnalysisEngine eng;
+        const QByteArray r = eng.call(R"({"op":"count"})", base + QStringLiteral("/db.sqlite"), QStringLiteral("t"), false);
+        CHECK(r.contains("\"ok\":true") && r.contains("\"total\":6"), "moteur: count voit les photos indexees par le depot Qt");
+    }
+
     PhotoRepository repo2(QStringLiteral("smoke:reboot"));
     CHECK(repo2.open(base + QStringLiteral("/db.sqlite")), "reouverture base (simulation reboot)");
     CHECK(repo2.listPhotos(fCdPresent, 1, 10).value(QStringLiteral("total")).toInt() == 2,

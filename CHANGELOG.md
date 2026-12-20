@@ -3,6 +3,21 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.28.0] - 2026-12-20
+
+### Added
+
+- The Sillage engine (indexing and analysis, C++17 without Qt) is embedded as a static library, vendored in `third_party/sillage` (`scripts/sync-sillage.sh` or `.ps1`, `cmake/sillage.cmake`). morfPhoto stays the always-on service; Sillage is not a service of its own.
+- Indexing passes run through the engine by default: same loop, same progress in `/status` and `/api/v1/index/status`, same cancellation (the engine stops between two files when the service stops and keeps what it read). Module setting `"indexer": "legacy"` brings the former indexer back without a rebuild.
+- `POST /api/v1/analysis`: one request of the engine's JSON contract in, its answer out (`count`, `histogram`, `matrix`, `summary`, `compare`, `profile`, `profile_changes`, `profile_by_context`, `quality`, ...). The photos are loaded once per catalogue revision, then every answer takes a few milliseconds. Read-only: it does not change the catalogue revision.
+- The smoke test checks that the engine reads the catalogue the Qt repository just filled.
+
+### Changed
+
+- Sillage is linked against the system SQLite, the same copy Qt loads in the process: two copies in one process drop each other's POSIX file locks on the shared database.
+- The first engine pass over a catalogue written by the former indexer reads again every photo that has sidecars (the engine fingerprints the sidecars differently); later passes only read what changed. Measured on pi4fred over the SMB mount: 2045 photos in 403 s the first time, 4.6 s the second.
+- A full pass reads every image again but no longer the sidecars that did not move (engine side). Measured on pi4fred over the SMB mount, 296 photos: 31 s with the engine, 37 s with the former indexer (49 s before this change).
+
 ## [0.27.0] - 2026-12-16
 
 ### Added
