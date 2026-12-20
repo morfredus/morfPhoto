@@ -3,6 +3,13 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.30.0] - 2026-12-20
+
+### Added
+
+- `GET|POST /api/v1/settings`: the cadence of the automatic indexing can be changed at runtime, or switched off. Body `{"watch":{"interval_ms":N}}`: `0` switches off, 60000 to 604800000 (1 minute to 7 days) sets the cadence, `null` goes back to the configuration file. The setting is saved in the service state folder (`photo-settings.json`), the same place on every system, and wins over the configuration until reverted. Turning the automatic indexing on runs a first pass at once, as at start-up.
+- `GET /api/v1/index/status` `watch` block also reports `config_interval_ms`, `overridden`, `min_ms` and `max_ms`.
+
 ## [0.29.0] - 2026-12-20
 
 ### Added

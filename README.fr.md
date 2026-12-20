@@ -2,7 +2,7 @@
 
 *Lire dans une autre langue : [English](README.md) · **Français** (ce document).*
 
-[![Version](https://img.shields.io/badge/version-0.29.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.30.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -29,6 +29,7 @@ déduplication et interprétation vivent dans une couche distincte (morfAnalytic
   stocke les valeurs **brutes** : 49, 50 et 51 mm restent 49, 50 et 51 ; un RAW et
   son JPEG sont deux lignes distinctes. La vitesse est gardée en `1/250` et en
   secondes.
+- **La cadence se règle depuis un client** : PhotoHub (bouton « Fréquence… ») et morfAnalytics (Photo, onglet Configuration) la règlent, ou la coupent, par `POST /api/v1/settings`. Le réglage est gardé dans le dossier d'état du service (`photo-settings.json`) : il vaut de la même façon sur tout système où morfPhoto tourne, survit au redémarrage et prime sur le fichier de configuration jusqu'à son retour en arrière (`null`). Valeurs admises : `0` ou de 1 minute à 7 jours.
 - **Indexe à la demande par défaut** : `watch.interval_ms` vaut `0` par défaut, donc
   aucune passe de fond - la base n'est mise à jour que sur demande (bouton PhotoHub ou
   `POST /api/v1/index`), sans aucune pression de fond sur la machine. Mettre une cadence
@@ -70,6 +71,7 @@ GET  /api/v1/photos/summary      compteurs globaux
 GET  /api/v1/photos/cameras|lenses|focals|years
 POST /api/v1/index               déclenche une passe (async) : {"mode":"incremental|full"}
 POST /api/v1/analysis            moteur d'analyse (Sillage) : une requête JSON de son contrat, une réponse JSON (lecture seule)
+GET|POST /api/v1/settings        cadence de l'indexation automatique : {"watch":{"interval_ms":N}}, 0 = coupée, null = retour à la configuration
 GET  /api/v1/index/status        état d'indexation + dernière passe
                                  (progress.phase, files_seen, files_total, files_total_final, percent ;
                                   percent s'adapte tant que files_total_final est faux)

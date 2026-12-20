@@ -473,6 +473,28 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
         return items(m_module->allowedRoots());
     }
 
+    // ---- /settings : reglages modifiables a chaud (aujourd'hui : cadence de l'indexation automatique) ----
+    // GET : etat courant. POST/PUT {"watch":{"interval_ms":N}} : N = 0 coupe l'automatique, N nul revient a la
+    // configuration. Le reglage vit dans le dossier d'etat du service : valable sur tout systeme.
+    if (!seg.isEmpty() && seg[0] == QLatin1String("settings")) {
+        if (seg.size() != 1)
+            return error(404, QStringLiteral("not_found"), path);
+        if (method == "GET")
+            return ok(QJsonObject{{"watch", m_module->watchSettings()}});
+        if (method == "POST" || method == "PUT") {
+            const QJsonObject in = QJsonDocument::fromJson(body).object();
+            const QJsonObject w = in.value(QStringLiteral("watch")).toObject();
+            if (!w.contains(QStringLiteral("interval_ms")))
+                return error(400, QStringLiteral("bad_request"), QStringLiteral("`watch.interval_ms` est obligatoire"));
+            QString err;
+            const QJsonValue v = w.value(QStringLiteral("interval_ms"));
+            if (!m_module->setWatchInterval(v.isNull() ? QVariant() : v.toVariant(), &err))
+                return error(400, QStringLiteral("bad_request"), err);
+            return ok(QJsonObject{{"watch", m_module->watchSettings()}});
+        }
+        return error(405, QStringLiteral("method_not_allowed"));
+    }
+
     // ---- /sources : sources SMB poussées par PhotoHub (« Envoyer la config ») ----
     // GET  : liste les sources connues (hostname, slug, mountpoint, mounted).
     // POST : {host, share, username, password, hostname} monte sous

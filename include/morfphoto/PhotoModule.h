@@ -68,6 +68,15 @@ public:
     QJsonArray  focals() const;
     QJsonArray  years() const;
     QJsonObject indexStatus() const;
+
+    // Cadence de l'indexation automatique, reglable a chaud. La valeur du fichier de configuration
+    // (lecture seule) est le defaut ; un reglage fait depuis un client est garde dans le dossier
+    // d'etat du service (photo-settings.json), donc le meme sur tout systeme ou morfPhoto tourne.
+    // 0 = automatique coupe (a la demande seulement). `interval` nul = revenir a la configuration.
+    static constexpr int kMinWatchMs = 60000;        // 1 minute
+    static constexpr int kMaxWatchMs = 604800000;    // 7 jours
+    QJsonObject watchSettings() const;
+    bool setWatchInterval(const QVariant& interval, QString* error);
     // Export compact des photos presentes pour la couche d'analyse (morfAnalytics).
     // `withLibrary` : ajoute les colonnes de la bibliotheque (contrat morfphoto-library/1).
     QJsonObject photoDataset(bool withLibrary = false, bool withGps = false) const;
@@ -193,7 +202,11 @@ private:
     // défaut. Une valeur positive réactive une passe périodique (ex. 86400000 = une
     // fois par jour) ; attention, une passe re-parcourt et `stat` tout l'arbre
     // surveillé plus une sonde par racine, coûteux surtout sur un montage réseau.
-    int         m_intervalMs = 0;   // 0 = à la demande uniquement (défaut)
+    std::atomic<int> m_intervalMs{0};   // 0 = à la demande uniquement (défaut) ; modifiable à chaud
+    int         m_configIntervalMs = 0; // valeur du fichier de configuration (défaut quand aucun réglage client)
+    bool        m_intervalOverridden = false;
+    QString     settingsPath() const;
+    void        applyWatchTimer();      // fil du module : (re)crée, règle ou arrête la minuterie
     // Délai borné des sondes d'accessibilité d'une racine (montages distants) :
     // au-delà, la racine est déclarée indisponible plutôt que de rester figé.
     int         m_probeTimeoutMs = 5000;

@@ -2,7 +2,7 @@
 
 *Read in another language: **English** (this document) · [Français](README.fr.md).*
 
-[![Version](https://img.shields.io/badge/version-0.29.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.30.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -27,6 +27,7 @@ layer (morfAnalytics).
 - **Extracts EXIF via ExifTool** (`QProcess`, persistent `-stay_open` mode) and
   stores values **raw**: 49, 50 and 51 mm stay 49, 50 and 51; a RAW and its JPEG
   are two distinct rows. Shutter speed is kept both as `1/250` and in seconds.
+- **The cadence can be changed from a client**: PhotoHub (button "Fréquence…") and morfAnalytics (Photo, Configuration tab) set it, or switch it off, through `POST /api/v1/settings`. The setting is kept in the service state folder (`photo-settings.json`), so it works the same on every system morfPhoto runs on, survives a restart and wins over the configuration file until reverted (`null`). Accepted: `0` or 1 minute to 7 days.
 - **Indexes on demand by default**: `watch.interval_ms` defaults to `0`, meaning no
   background pass runs - the database updates only when asked (PhotoHub button or
   `POST /api/v1/index`), for zero background pressure on the machine. Set a positive
@@ -67,6 +68,7 @@ GET  /api/v1/photos/summary      global counters
 GET  /api/v1/photos/cameras|lenses|focals|years
 POST /api/v1/index               trigger a pass (async): {"mode":"incremental|full"}
 POST /api/v1/analysis            analysis engine (Sillage): one JSON request of its contract, one JSON answer (read-only)
+GET|POST /api/v1/settings        automatic indexing cadence: {"watch":{"interval_ms":N}}, 0 = off, null = back to the configuration
 GET  /api/v1/index/status        indexing state + last run
                                  (progress.phase, files_seen, files_total, files_total_final, percent;
                                   percent adapts until files_total_final is true)

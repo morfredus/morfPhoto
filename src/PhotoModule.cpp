@@ -22,6 +22,7 @@
 #include <QMutexLocker>
 #include <QHostInfo>
 #include <QFile>
+#include <QSaveFile>
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -61,7 +62,20 @@ PhotoModule::PhotoModule(const QString& id, const QJsonObject& params, QObject* 
         m_roots << v.toString();
 
     const QJsonObject watch = params.value(QStringLiteral("watch")).toObject();
-    m_intervalMs = watch.value(QStringLiteral("interval_ms")).toInt(m_intervalMs);
+    m_configIntervalMs = watch.value(QStringLiteral("interval_ms")).toInt(m_intervalMs.load());
+    m_intervalMs = m_configIntervalMs;
+    // Reglage fait depuis un client (PhotoHub, morfAnalytics) : il prime sur la configuration.
+    {
+        QFile f(settingsPath());
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonValue v = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("watch_interval_ms"));
+            const int ms = v.toInt(-1);
+            if (v.isDouble() && (ms == 0 || (ms >= kMinWatchMs && ms <= kMaxWatchMs))) {
+                m_intervalMs = ms;
+                m_intervalOverridden = true;
+            }
+        }
+    }
     // Délai borné des sondes d'accessibilité de racine (tolérance aux montages
     // distants). Configurable : pas de seuil en dur (règle 11 morfSystem).
     m_probeTimeoutMs = watch.value(QStringLiteral("availability_timeout_ms")).toInt(m_probeTimeoutMs);
@@ -153,19 +167,89 @@ bool PhotoModule::start() {
     // explicite (API /index ou bouton PhotoHub) - utile pour ne mettre AUCUNE
     // pression de fond sur une machine modeste ou une source réseau.
     if (m_intervalMs > 0) {
-        m_watchTimer = new QTimer(this);
-        m_watchTimer->setInterval(m_intervalMs);
-        connect(m_watchTimer, &QTimer::timeout, this, [this]() {
-            triggerIndex(IndexMode::Incremental, {}, QStringLiteral("watch"));
-        });
-        m_watchTimer->start();
-
+        applyWatchTimer();
         // Première passe dès le démarrage, pour rendre la base cohérente tout de suite.
         triggerIndex(IndexMode::Incremental, {}, QStringLiteral("watch"));
     }
 
     m_stopRequested = false;
     m_started = true;
+    return true;
+}
+
+QString PhotoModule::settingsPath() const {
+    return QDir(Paths::stateDir(QStringLiteral("morfphoto"))).filePath(QStringLiteral("photo-settings.json"));
+}
+
+// Fil du module uniquement (QTimer n'est pas utilisable depuis le fil HTTP).
+void PhotoModule::applyWatchTimer() {
+    const int ms = m_intervalMs.load();
+    if (ms <= 0) {
+        if (m_watchTimer) {
+            m_watchTimer->stop();
+            m_watchTimer->deleteLater();
+            m_watchTimer = nullptr;
+        }
+        return;
+    }
+    if (!m_watchTimer) {
+        m_watchTimer = new QTimer(this);
+        connect(m_watchTimer, &QTimer::timeout, this, [this]() {
+            triggerIndex(IndexMode::Incremental, {}, QStringLiteral("watch"));
+        });
+    }
+    m_watchTimer->setInterval(ms);
+    m_watchTimer->start();
+}
+
+QJsonObject PhotoModule::watchSettings() const {
+    const int ms = m_intervalMs.load();
+    return QJsonObject{
+        {"auto", ms > 0}, {"interval_ms", ms},
+        {"config_interval_ms", m_configIntervalMs}, {"overridden", m_intervalOverridden},
+        {"min_ms", kMinWatchMs}, {"max_ms", kMaxWatchMs},
+    };
+}
+
+bool PhotoModule::setWatchInterval(const QVariant& interval, QString* error) {
+    int ms = m_configIntervalMs;
+    const bool revert = interval.isNull() || !interval.isValid();
+    if (!revert) {
+        bool okInt = false;
+        const qlonglong v = interval.toLongLong(&okInt);
+        if (!okInt || (v != 0 && (v < kMinWatchMs || v > kMaxWatchMs))) {
+            if (error)
+                *error = QStringLiteral("interval_ms : 0 (coupe) ou entre %1 et %2 millisecondes")
+                             .arg(kMinWatchMs).arg(kMaxWatchMs);
+            return false;
+        }
+        ms = static_cast<int>(v);
+    }
+    // Garder le reglage dans le dossier d'etat : ecriture atomique, ou suppression pour revenir a la config.
+    if (revert) {
+        QFile::remove(settingsPath());
+    } else {
+        QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
+        QSaveFile f(settingsPath());
+        if (!f.open(QIODevice::WriteOnly)) {
+            if (error) *error = QStringLiteral("enregistrement impossible dans le dossier d'etat du service");
+            return false;
+        }
+        f.write(QJsonDocument(QJsonObject{{"watch_interval_ms", ms}}).toJson(QJsonDocument::Indented));
+        if (!f.commit()) {
+            if (error) *error = QStringLiteral("enregistrement impossible dans le dossier d'etat du service");
+            return false;
+        }
+    }
+    const bool wasOff = m_intervalMs.load() <= 0;
+    m_intervalMs = ms;
+    m_intervalOverridden = !revert;
+    if (m_started) {
+        QMetaObject::invokeMethod(this, [this]() { applyWatchTimer(); }, Qt::QueuedConnection);
+        // Rallumer l'automatique : une premiere passe tout de suite, comme au demarrage du service.
+        if (wasOff && ms > 0)
+            triggerIndex(IndexMode::Incremental, {}, QStringLiteral("watch"));
+    }
     return true;
 }
 
@@ -391,11 +475,7 @@ QJsonObject PhotoModule::observableState() const {
 
     // Cadence de l'indexation automatique : de quoi savoir, côté client, si une
     // passe de fond tourne et à quelle fréquence (ou si tout est à la demande).
-    // m_intervalMs est fixé à la construction et ne change plus : lecture sûre.
-    QJsonObject watch;
-    watch["auto"]        = (m_intervalMs > 0);
-    watch["interval_ms"] = m_intervalMs;
-    o["watch"] = watch;
+    o["watch"] = watchSettings();
 
     // État du prérequis ExifTool. Un binaire absent ne fait pas tomber le service
     // (les fichiers sont indexés), mais laisse les métadonnées vides : le dire ici
