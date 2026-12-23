@@ -75,12 +75,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build, test and package in Debian Trixie
         run: |
           docker run --rm -v "$PWD:/src" -w /src debian:trixie \
             bash scripts/ci/build-deb-container.sh linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: morfphoto-deb-amd64
           path: dist/*.deb
@@ -94,12 +94,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build, test and package in Debian Trixie arm64
         run: |
           docker run --rm -v "$PWD:/src" -w /src debian:trixie \
             bash scripts/ci/build-deb-container.sh linux-arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: morfphoto-deb-arm64
           path: dist/*.deb
@@ -113,7 +113,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: MSYS2 UCRT64 toolchain
         uses: msys2/setup-msys2@v2
@@ -156,7 +156,7 @@ jobs:
           git config --global --add safe.directory '*'
           python3 service.py package --target windows-x86_64-zip --out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: morfphoto-windows
           path: dist/*.zip

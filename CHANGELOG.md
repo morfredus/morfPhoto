@@ -3,6 +3,12 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.31.1] - 2026-12-23
+
+### Fixed
+
+- CI: GitHub Actions moved to their Node 24 versions, which removes the Node.js 20 deprecation warnings.
+
 ## [0.31.0] - 2026-12-23
 
 ### Added

@@ -87,7 +87,7 @@ jobs:
             preset: linux-arm64
             build_dir: build-arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |
@@ -136,7 +136,7 @@ jobs:
 
       - name: Keep the test log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ctest-log-${{ matrix.preset }}
           path: |
@@ -152,7 +152,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: MSYS2 UCRT64 toolchain
         uses: msys2/setup-msys2@v2
