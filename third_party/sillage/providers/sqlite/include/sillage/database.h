@@ -49,6 +49,9 @@ struct LoadResult {
     DatasetPtr dataset;                 // null when `error` is not empty
     std::string error;
     std::vector<std::string> warnings;  // what was left out and why
+    // The path of the file behind each row of the dataset, in the same order: the dataset holds none, the host that shows
+    // the files keeps this beside it.
+    std::vector<std::string> paths;
 };
 
 // The analysable photos of the base (present, and not in a folder left out of the analyses), as an engine

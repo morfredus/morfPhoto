@@ -2,7 +2,7 @@
 
 *Read in another language: **English** (this document) · [Français](README.fr.md).*
 
-[![Version](https://img.shields.io/badge/version-0.30.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.31.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -38,7 +38,7 @@ layer (morfAnalytics).
   pass at a time - a concurrent request is refused, never queued.
 - **Never destroys implicitly**: a vanished file is marked missing; removing a
   folder is a soft retire that preserves its history. Permanent deletion exists
-  (`POST /api/v1/purge`, by folder, year, camera or all), but it stays an **explicit**,
+  (`POST /api/v1/purge`, by folder, unwatched folders, year, camera or all), but it stays an **explicit**,
   confirmed action, never automatic.
 - **Handles removable media** (CD/DVD, archive disks). A selection flagged removable
   never has its photos marked missing while the medium is absent - even if the mount
@@ -72,7 +72,8 @@ GET|POST /api/v1/settings        automatic indexing cadence: {"watch":{"interval
 GET  /api/v1/index/status        indexing state + last run
                                  (progress.phase, files_seen, files_total, files_total_final, percent;
                                   percent adapts until files_total_final is true)
-GET  /api/v1/folders             watched selections
+GET  /api/v1/folders             watched selections; ?check_disk=1 adds "gone" (vanished from the disk)
+GET  /api/v1/photos/unreadable   files that could not be read (?limit=)
 POST /api/v1/folders             declare a selection (403 outside an allowed root); optional removable, volume_label
 PATCH  /api/v1/folders/{id}      update enabled, removable, volume_label, analytics_excluded (any subset)
 DELETE /api/v1/folders/{id}      soft retire (history preserved)
@@ -92,7 +93,7 @@ GET  /api/v1/roots               allowed roots (config + validated SMB mounts)
 GET  /api/v1/sources             pushed SMB sources (+ mounted, reachable)
 GET  /api/v1/sources/ready       privileged helper startable
 POST /api/v1/sources             mount a Windows share under /mnt/photos_<hostname>
-POST /api/v1/purge               PERMANENT deletion: {"scope":"folder|year|camera|all","value":...}
+POST /api/v1/purge               PERMANENT deletion: {"scope":"folder|removed|year|camera|all","value":...}
 ```
 
 Allowed roots are declared in the configuration; selections managed through the API

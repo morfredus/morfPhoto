@@ -31,6 +31,12 @@ QString runSillagePass(const SillagePassParams& p,
                        const std::function<void(const sillage::IndexProgress&)>& progress,
                        const std::function<bool()>& cancelled);
 
+// Efface du catalogue un dossier (surveille ou retire) et tout ce qui a ete lu de ses photos ;
+// `folderId` 0 = tous les dossiers retires d'un coup. Le moteur efface aussi les contextes
+// devenus orphelins et compacte la base. Rien n'est touche sur le disque. Renvoie l'erreur
+// (vide si tout va bien).
+QString eraseSillageFolders(const QString& dbPath, int folderId);
+
 // Analyses (comptages, matrices, profil, qualite...) servies par le moteur sur le contenu de la base.
 // Le jeu de photos est charge a la premiere requete, puis recharge quand la revision du catalogue change.
 class AnalysisEngine {

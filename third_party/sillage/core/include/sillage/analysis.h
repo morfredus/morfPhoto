@@ -17,12 +17,14 @@ enum class Dim {
     Camera, Lens, FileType, Folder, Context, Subject, Year, Month,
     Rating, Rejected, Picked, Edited, Developed, Source,
     ColorLabel,  // a photo may carry several: it counts once per label
+    DevelopedIn, EditedIn,  // the programs that developed or edited it ("none" when no one did): once per program
     Keyword,     // same
     ExposureProgram,  // manual, program, aperture_priority, shutter_priority, creative, action, portrait, landscape
     PictureStyle,     // the camera's own style or film simulation, as it names it
     FileKind,         // raw, jpeg, raw+jpeg (a raw with its jpeg twin), jpeg_of_pair (the twin itself), derived (a copy an editor saved)
     LensKind,         // prime or zoom, told by the engine from the focal lengths the lens was used at
-    Make              // the make of the camera ("Nikon", "Fujifilm"): the camera stays the model
+    Make,             // the make of the camera ("Nikon", "Fujifilm"): the camera stays the model
+    Unreadable        // the whole file could not be read (not an unreadable field): "true" or "false"
 };
 
 // What a photo can be measured or bucketed by (real numbers).

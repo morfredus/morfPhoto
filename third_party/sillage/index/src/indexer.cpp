@@ -7,11 +7,15 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "sha1.h"
+#include "sillage/darktablelib.h"
+#include "sillage/digikam.h"
+#include "sillage/lightroom.h"
 #include "sillage/text.h"
 
 namespace fs = std::filesystem;
@@ -19,6 +23,9 @@ namespace fs = std::filesystem;
 namespace sillage {
 
 namespace {
+
+// What one base says of the photo at a path: one read per version, empty when it does not know it.
+using BaseLookup = std::function<std::vector<ProviderRead>(const std::string&)>;
 
 constexpr std::size_t kBatchFiles = 200;
 constexpr std::int64_t kBatchMs = 1000;
@@ -53,8 +60,8 @@ std::optional<std::string> readSmallFile(const std::string& path) {
 // The whole pass lives here so each helper shares the same state without long argument lists.
 class Pass {
 public:
-    Pass(Catalog& c, ExifToolSession& x, const IndexOptions& o)
-        : cat_(c), exif_(x), opt_(o), library_(!o.providers.empty()), failuresBefore_(c.failedWrites()) {}
+    Pass(Catalog& c, ExifToolSession& x, const IndexOptions& o, const std::vector<BaseLookup>& bases)
+        : cat_(c), exif_(x), opt_(o), bases_(bases), library_(!o.providers.empty()), failuresBefore_(c.failedWrites()) {}
 
     IndexResult run(const std::vector<int>& folderIds) {
         IndexResult res;
@@ -352,13 +359,24 @@ private:
             const auto im = imagesByDir.find(f.directory);
             const std::vector<SidecarRef> refs = matchSidecars(f.filename, f.directory, sd == sidecarsByDir.end() ? none : sd->second,
                                                                im == imagesByDir.end() ? noImages : im->second);
-            const std::string fingerprint = libraryFingerprint(refs, opt_.providers, opt_.preferredSidecar);
+            // What the bases of other programs say of this photo: part of the fingerprint, so a change made there is read again.
+            std::vector<ProviderRead> extra;
+            std::string digest;
+            for (const BaseLookup& base : bases_) {
+                for (ProviderRead& r : base(f.path)) {
+                    if (!digest.empty()) digest += '|';
+                    // digiKam alone keeps the digest it had, so a catalog indexed before is not read again for nothing.
+                    digest += (r.source == "digikam" ? std::string() : r.source + ":") + sourceDigest(r);
+                    extra.push_back(std::move(r));
+                }
+            }
+            const std::string fingerprint = libraryFingerprint(refs, opt_.providers, opt_.preferredSidecar, digest);
             // A file read again only because the pass is full did not change: with the same sidecars, nothing new to read
             // (each sidecar costs a round trip on a network share, the slowest part of a full pass).
             const bool imageMoved = touched.count(f.path) && !forced.count(f.path);
             if (!imageMoved && st->second.fingerprint == fingerprint) continue;  // nothing moved: nothing reopened
             const bool sidecarOnly = !touched.count(f.path);
-            readLibraryFile(st->second.id, fingerprint, refs);
+            readLibraryFile(st->second.id, fingerprint, refs, extra);
             // The photo itself did not change: a sidecar did (or the list of readers), and it is read again. It counts as
             // updated, or a pass that applied an edit would report that nothing happened.
             if (sidecarOnly) ++counts_.updated;
@@ -371,11 +389,11 @@ private:
         progress_.phase = "indexing";
     }
 
-    void readLibraryFile(int fileId, const std::string& fingerprint, const std::vector<SidecarRef>& refs) {
+    void readLibraryFile(int fileId, const std::string& fingerprint, const std::vector<SidecarRef>& refs, const std::vector<ProviderRead>& extra) {
         const std::string raw = cat_.rawExif(fileId);
         const ProviderRead embedded = raw.empty() ? ProviderRead() : readEmbedded(raw);
         LibraryResult result = readLibrary(refs, opt_.providers, [](const SidecarRef& r) { return readSmallFile(r.path); },
-                                           embedded.source.empty() ? nullptr : &embedded, opt_.preferredSidecar);
+                                           embedded.source.empty() ? nullptr : &embedded, opt_.preferredSidecar, &extra);
         for (const SidecarEntry& e : result.sidecars)
             if (!e.readable)
                 for (const SidecarRef& r : refs)
@@ -386,6 +404,7 @@ private:
     Catalog& cat_;
     ExifToolSession& exif_;
     const IndexOptions& opt_;
+    const std::vector<BaseLookup>& bases_;  // the bases of other programs that are sources, in their ranking order
     const bool library_;
     const int failuresBefore_;  // failed writes of the catalog before this pass: only the ones of the pass count
     int runId_ = -1;
@@ -402,26 +421,69 @@ private:
 }  // namespace
 
 std::string libraryFingerprint(const std::vector<SidecarRef>& refs, const std::vector<std::string>& providers,
-                               const std::string& preferred) {
+                               const std::string& preferred, const std::string& extra) {
     std::vector<std::string> parts;
     for (const SidecarRef& s : refs) parts.push_back(s.name + "|" + std::to_string(s.size) + "|" + std::to_string(s.mtime));
     std::sort(parts.begin(), parts.end());
     return detail::sha1Hex("lib4;" + text::join(providers, ',') + ";" + (preferred.empty() ? "newest" : "prefer:" + preferred) + ";" +
-                           text::join(parts, ';'));
+                           text::join(parts, ';') + (extra.empty() ? std::string() : ";dk:" + extra));
 }
 
 IndexResult runIndex(Catalog& catalog, const IndexOptions& options, const std::vector<int>& folderIds) {
     IndexResult res;
-    ExifSessionOptions eo = options.exif;
-    eo.libraryTags = !options.providers.empty();
+    // The bases of other programs are read once, before the pass; each takes its place in the ranking after the sidecar
+    // providers. One that cannot be read stops the pass: going on without it would erase from the photos what it had given.
+    IndexOptions opts = options;
+    std::vector<BaseLookup> bases;
+    std::string baseError;
+    const auto addProvider = [&opts](const char* id) {
+        if (std::find(opts.providers.begin(), opts.providers.end(), id) == opts.providers.end()) opts.providers.push_back(id);
+    };
+    if (!opts.digikamDb.empty()) {
+        DigikamOptions dk;
+        dk.dbPath = opts.digikamDb;
+        dk.rootMap = opts.digikamRoots;
+        std::shared_ptr<DigikamLibrary> lib = DigikamLibrary::open(dk, &baseError, &res.warnings);
+        if (!lib) {
+            res.error = "digiKam database: " + baseError;
+            return res;
+        }
+        bases.push_back([lib](const std::string& path) {
+            ProviderRead r = lib->read(path);
+            return r.source.empty() ? std::vector<ProviderRead>() : std::vector<ProviderRead>{std::move(r)};
+        });
+        addProvider("digikam");
+    }
+    if (!opts.darktableDb.empty()) {
+        std::shared_ptr<DarktableLibrary> lib = DarktableLibrary::open({opts.darktableDb, opts.darktableRoots}, &baseError, &res.warnings);
+        if (!lib) {
+            res.error = "darktable library: " + baseError;
+            return res;
+        }
+        bases.push_back([lib](const std::string& path) { return lib->read(path); });
+        addProvider("darktable-db");
+    }
+    if (!opts.lightroomCatalog.empty()) {
+        std::shared_ptr<LightroomLibrary> lib = LightroomLibrary::open({opts.lightroomCatalog, opts.lightroomRoots}, &baseError, &res.warnings);
+        if (!lib) {
+            res.error = "Lightroom catalog: " + baseError;
+            return res;
+        }
+        bases.push_back([lib](const std::string& path) { return lib->read(path); });
+        addProvider("lightroom");
+    }
+    ExifSessionOptions eo = opts.exif;
+    eo.libraryTags = !opts.providers.empty();
     std::string why;
     if (!ExifToolSession::probe(eo.binary, &why)) {
         res.error = "ExifTool is not available: " + why;
         return res;
     }
     ExifToolSession session(eo);
-    Pass pass(catalog, session, options);
-    return pass.run(folderIds);
+    Pass pass(catalog, session, opts, bases);
+    IndexResult done = pass.run(folderIds);
+    done.warnings = std::move(res.warnings);
+    return done;
 }
 
 }  // namespace sillage

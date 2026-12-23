@@ -243,6 +243,12 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
         }
         const QString& what = seg[1];
         if (what == QLatin1String("summary")) return ok(m_module->summary());
+        if (what == QLatin1String("unreadable")) {
+            const int limit = positiveIntParam(query, QStringLiteral("limit"), kMaxPageSize);
+            if (limit < 0)
+                return error(400, QStringLiteral("bad_request"), QStringLiteral("limit invalide"));
+            return ok(m_module->listUnreadable(qMin(limit, 5000)));
+        }
         if (what == QLatin1String("dataset")) {
             // `with` : liste separee par des virgules d'options. `library` ajoute les colonnes de la
             // bibliotheque, `gps` la position (carte) ; sans option, rien ne change.
@@ -590,7 +596,8 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
     if (!seg.isEmpty() && seg[0] == QLatin1String("folders")) {
         if (seg.size() == 1) {
             if (method == "GET")
-                return items(m_module->listFolders());
+                return items(m_module->listFolders(
+                    query.queryItemValue(QStringLiteral("check_disk")) == QLatin1String("1")));
             if (method == "POST") {
                 const QJsonObject in = QJsonDocument::fromJson(body).object();
                 const QString folderPath = in.value(QStringLiteral("path")).toString();
@@ -702,7 +709,7 @@ PhotoApi::Result PhotoApi::handleRoute(const QByteArray& method, const QString& 
         const QString scope = in.value(QStringLiteral("scope")).toString();
         if (scope.isEmpty())
             return error(400, QStringLiteral("bad_request"),
-                         QStringLiteral("`scope` obligatoire (folder|year|camera|all)"));
+                         QStringLiteral("`scope` obligatoire (folder|removed|year|camera|all)"));
         // La valeur porte l'identifiant/critère ; ignorée pour scope=all. On la passe
         // en QVariant : le module valide selon la portée (entier pour folder/year, etc.).
         const QJsonValue v = in.value(QStringLiteral("value"));

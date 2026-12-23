@@ -43,6 +43,16 @@ QString runSillagePass(const SillagePassParams& p,
     return {};
 }
 
+QString eraseSillageFolders(const QString& dbPath, int folderId) {
+    std::string error;
+    auto db = sillage::Database::open(dbPath.toStdString(), sillage::Database::Mode::ReadWrite, &error);
+    if (!db || !db->migrate(&error))
+        return QStringLiteral("moteur Sillage : ") + QString::fromStdString(error);
+    sillage::Catalog catalog(*db);
+    const bool ok = folderId ? catalog.deleteFolder(folderId) : catalog.purgeRemovedFolders();
+    return ok ? QString() : QString::fromStdString(catalog.error());
+}
+
 struct AnalysisEngine::Impl {
     std::mutex mutex;            // une requete a la fois : charger remplace le jeu de photos
     sillage::Engine engine;

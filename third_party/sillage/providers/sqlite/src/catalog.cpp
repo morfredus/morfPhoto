@@ -90,6 +90,32 @@ void Catalog::restoreFolder(int folderId) {
     SILLAGE_RUN("UPDATE folders SET enabled = 1, auto_disabled = 0, deleted_at = NULL WHERE id = ?", num(folderId));
 }
 
+bool Catalog::deleteFolder(int folderId) { return folderId > 0 && eraseFolders(folderId); }
+
+bool Catalog::purgeRemovedFolders() { return eraseFolders(0); }
+
+bool Catalog::eraseFolders(int folderId) {
+#define SILLAGE_DOOMED "SELECT id FROM folders WHERE id = ?1 OR (?1 = 0 AND deleted_at IS NOT NULL)"
+    if (!begin()) return false;
+    error_.clear();
+    // The library of a file goes with it (cascade). Contexts are keyed by directory: those left with no file go too.
+    SILLAGE_RUN("DELETE FROM files WHERE folder_id IN (" SILLAGE_DOOMED ")", num(folderId));
+    if (error_.empty()) SILLAGE_RUN("DELETE FROM folders WHERE id IN (" SILLAGE_DOOMED ")", num(folderId));
+    if (error_.empty() && !db_.exec("DELETE FROM folder_contexts WHERE directory NOT IN (SELECT directory FROM files)", &error_)) ++failures_;
+#undef SILLAGE_DOOMED
+    if (!error_.empty()) {
+        std::string ignored;
+        db_.exec("ROLLBACK", &ignored);
+        return false;
+    }
+    if (!commit()) return false;
+    // Gives the space back to the disk. A failure (another program reading) loses nothing: the space is reused.
+    // ponytail: runs on the caller's thread, a few seconds on a very large catalog; move to a worker if it shows.
+    std::string ignored;
+    db_.exec("VACUUM", &ignored);
+    return true;
+}
+
 void Catalog::setFolderScanned(int folderId, const std::string& when) {
     SILLAGE_RUN("UPDATE folders SET last_scan_at = ? WHERE id = ?", Bind(when), num(folderId));
 }

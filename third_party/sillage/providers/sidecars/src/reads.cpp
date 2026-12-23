@@ -100,6 +100,33 @@ std::optional<CropKept> lightcraftCrop(const std::string& settings) {
     return detail::cropOfEdges(e[0], e[1], e[2], e[3]);
 }
 
+// XMP position: "48,51.123N", "48,51,7N" or a plain decimal.
+std::optional<double> parseGps(const std::string& raw) {
+    std::string s = text::trim(raw);
+    if (s.empty()) return std::nullopt;
+    int sign = 1;
+    const char last = s.back();
+    if (last == 'N' || last == 'E' || last == 'S' || last == 'W' || last == 'n' || last == 'e' || last == 's' || last == 'w') {
+        if (last == 'S' || last == 's' || last == 'W' || last == 'w') sign = -1;
+        s.pop_back();
+    }
+    double value = 0;
+    double divisor = 1;
+    for (const std::string& part : text::split(s, ',')) {
+        const std::optional<double> n = text::toDouble(part);
+        if (!n) return std::nullopt;
+        value += *n / divisor;
+        divisor *= 60;
+    }
+    return sign * value;
+}
+
+}  // namespace
+
+std::optional<CropKept> cropFromEdges(double left, double top, double right, double bottom) {
+    return detail::cropOfEdges(left, top, right, bottom);
+}
+
 // The crop of darktable: the last `crop` step of the history that is applied (before `history_end`, as the program does). Its
 // parameters are 24 hexadecimal bytes: four little-endian floats (the left, top, RIGHT and BOTTOM edges as fractions of the image,
 // not a width), then two integers for the ratio (verified on real files of darktable 5). A history without any crop step, or whose
@@ -126,29 +153,6 @@ std::optional<CropKept> darktableCrop(const XmpDocument& doc) {
     }
     return detail::cropOfEdges(edge[0], edge[1], edge[2], edge[3]);
 }
-
-// XMP position: "48,51.123N", "48,51,7N" or a plain decimal.
-std::optional<double> parseGps(const std::string& raw) {
-    std::string s = text::trim(raw);
-    if (s.empty()) return std::nullopt;
-    int sign = 1;
-    const char last = s.back();
-    if (last == 'N' || last == 'E' || last == 'S' || last == 'W' || last == 'n' || last == 'e' || last == 's' || last == 'w') {
-        if (last == 'S' || last == 's' || last == 'W' || last == 'w') sign = -1;
-        s.pop_back();
-    }
-    double value = 0;
-    double divisor = 1;
-    for (const std::string& part : text::split(s, ',')) {
-        const std::optional<double> n = text::toDouble(part);
-        if (!n) return std::nullopt;
-        value += *n / divisor;
-        divisor *= 60;
-    }
-    return sign * value;
-}
-
-}  // namespace
 
 ProviderRead readSidecarXmp(const XmpDocument& doc, int version) {
     ProviderRead r;

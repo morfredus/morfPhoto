@@ -5,6 +5,8 @@
 #include <array>
 #include <cctype>
 #include <map>
+#include <nlohmann/json.hpp>
+#include <optional>
 #include <regex>
 #include <set>
 #include <unordered_map>
@@ -97,7 +99,21 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
     sqlite3* db = database.handle();
     const int version = database.schemaVersion();
     if (version < 1) {
-        r.error = "the database holds no catalog (schema version 0)";
+        // digiKam's own base (digikam4.db) is a valid SQLite file too, and is the one a person is most likely to pick here by mistake:
+        // it is a source of the library, read while indexing, not a catalog. Say so rather than "schema version 0".
+        Stmt dk(db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('Images', 'Albums', 'AlbumRoots')");
+        if (dk.ok() && dk.next() && dk.integer(0) == 3)
+            r.error = "this is a digiKam database, not a Sillage catalog. digiKam's base is read as a source while indexing: "
+                      "create or open a catalog (File, New catalog), then in the indexing window tick \"Also read the library of digiKam\" "
+                      "and choose this file there.";
+        else if (Stmt other(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('film_rolls', 'Adobe_images')");
+                 other.ok() && other.next()) {
+            const std::string program = other.text(0) == "film_rolls" ? "darktable" : "Lightroom Classic";
+            r.error = "this is a " + program + " library, not a Sillage catalog. It is read as a source while indexing: create or open "
+                      "a catalog (File, New catalog), then in the indexing window tick \"Also read the library of " + program +
+                      "\" and choose this file there.";
+        } else
+            r.error = "this file is not a Sillage catalog (it holds no catalog, schema version 0)";
         return r;
     }
     // The library tables exist from version 7 and the "picked" column from 8. Older: left out, said so.
@@ -130,6 +146,38 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
             return r;
         }
         while (sq.next()) sidecarSources[sq.integer(0)].push_back(sq.text(1));
+    }
+
+    // Who edited and who developed each shot, as the merge wrote it in the sources of its versions. A catalog written before these
+    // were kept has only the program that decided "edited": it stands for the list.
+    struct Marks {
+        std::vector<std::string> edited, developed;
+        std::optional<bool> developedIs;  // what the order of trust decided, when a base spoke
+    };
+    std::unordered_map<std::int64_t, Marks> marks;
+    if (library) {
+        const auto add = [](std::vector<std::string>& list, const std::string& name) {
+            if (!name.empty() && std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+        };
+        const auto addAll = [&add](std::vector<std::string>& list, const std::string& names) {
+            for (const std::string& n : text::split(names, ',')) add(list, n);
+        };
+        Stmt mq(db, "SELECT file_id, edited, sources FROM library_versions ORDER BY file_id, version");
+        while (mq.ok() && mq.next()) {
+            const nlohmann::json sources = nlohmann::json::parse(mq.text(2), nullptr, false);
+            if (!sources.is_object()) continue;
+            const auto get = [&sources](const char* key) {
+                const auto it = sources.find(key);
+                return it != sources.end() && it->is_string() ? it->get<std::string>() : std::string();
+            };
+            Marks& m = marks[mq.integer(0)];
+            if (sources.contains("edited_in")) addAll(m.edited, get("edited_in"));
+            else if (!mq.isNull(1) && mq.integer(1) != 0) add(m.edited, programOf(get("edited")));
+            addAll(m.developed, get("developed_in"));
+            const std::string is = get("developed_is");
+            if (is == "yes") m.developedIs = true;
+            else if (is == "no" && !m.developedIs) m.developedIs = false;
+        }
     }
 
     // What the files of each shot are: a RAW with a JPEG of the same name in the same folder is one shot made of two
@@ -306,6 +354,8 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
     sql += ", f.raw_exif";
     const int makeIdx = rawIdx + 1;
     sql += ", f.make";
+    const int okIdx = makeIdx + 1;
+    sql += ", f.exif_ok";
     sql += " FROM files f LEFT JOIN folder_contexts c ON c.directory = f.directory";
     if ((library || options.gps) && version >= 7) sql += " LEFT JOIN library_files lf ON lf.file_id = f.id";
     if (library)
@@ -329,6 +379,10 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
         const std::optional<std::pair<double, double>> frame = frameSize(rawJson);
         return cropShare(crop, frame ? std::optional<double>(frame->first) : std::nullopt, frame ? std::optional<double>(frame->second) : std::nullopt);
     };
+    std::unordered_map<std::int64_t, std::string> pathOf;
+    Stmt pq(db, "SELECT id, path FROM files WHERE state = 'present'");
+    if (pq.ok())
+        while (pq.next()) pathOf.emplace(pq.integer(0), pq.text(1));
     DatasetBuilder builder;
     while (q.next()) {
         Photo p;
@@ -361,6 +415,7 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
         p.shutterSpeedS = q.dbl(8);
         p.folderId = q.i32(9);
         p.fingerprint = Value<std::uint64_t>::known(fingerprintOf(q.text(10), q.integer(11), q.text(0)));
+        p.unreadable = Value<bool>::known(q.integer(okIdx) == 0);
         applyShootingExtras(p, q.isNull(rawIdx) ? std::string() : q.text(rawIdx));
         const auto kind = fileKinds.find(q.integer(14));
         if (kind != fileKinds.end()) p.fileKind = Value<std::string>::known(kind->second);
@@ -411,6 +466,23 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
                 const auto sc = sidecarSources.find(q.integer(14));
                 const std::optional<bool> dev = developedState(sc == sidecarSources.end() ? std::vector<std::string>() : sc->second);
                 if (dev) p.developed = Value<bool>::known(*dev);
+                // Who developed and who edited it. A doubt is a "none": only what a program says with certainty is named.
+                std::vector<std::string> developedIn, editedIn;
+                const auto mk = marks.find(q.integer(14));
+                if (mk != marks.end()) {
+                    developedIn = mk->second.developed;
+                    editedIn = mk->second.edited;
+                    // A base that decided "developed" (by the order of trust) decides the figure, unless a developing program's sidecar proves it.
+                    if (mk->second.developedIs && !(dev && *dev)) p.developed = Value<bool>::known(*mk->second.developedIs);
+                }
+                if (sc != sidecarSources.end())
+                    for (const std::string& s : sc->second)
+                        if ((s == "dxo" || s == "art") && std::find(developedIn.begin(), developedIn.end(), s) == developedIn.end())
+                            developedIn.push_back(s);
+                if (developedIn.empty()) developedIn.push_back("none");
+                if (editedIn.empty()) editedIn.push_back("none");
+                p.developedIn = Value<std::vector<std::string>>::known(std::move(developedIn));
+                p.editedIn = Value<std::vector<std::string>>::known(std::move(editedIn));
             }
             // Labels and keywords are known only when the main version's provider carries them: an empty
             // list is a known "none", not an unknown.
@@ -426,6 +498,7 @@ LoadResult loadDataset(const Database& database, LoadOptions options) {
             p.gpsSource = q.str(gpsBase + 2);
         }
         builder.add(p);
+        r.paths.push_back(std::move(pathOf[q.integer(14)]));
     }
 
     // Labels of the folders: the label when there is one, else the path.

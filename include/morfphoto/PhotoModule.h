@@ -128,7 +128,9 @@ public:
     bool deleteContext(const QString& directory, QJsonObject* out, QString* error);
 
     // --- Dossiers (thread principal) ---
-    QJsonArray  listFolders() const;
+    // `checkDisk` ajoute `gone` (dossier disparu du disque) : sonde le disque, a la demande.
+    QJsonArray  listFolders(bool checkDisk = false) const;
+    QJsonObject listUnreadable(int limit) const;   // fichiers qu'ExifTool n'a pas pu lire
     // Racines AUTORISEES (perimetre defini par la config) : PhotoHub les affiche
     // pour guider l'utilisateur, qui ne peut declarer qu'a l'interieur.
     QJsonArray  allowedRoots() const;

@@ -1271,15 +1271,27 @@ QJsonObject PhotoRepository::latestRun(bool* found) {
 // vraiment les lignes : aucune restauration. Réservée à un choix explicite de
 // l'utilisateur (nettoyer un boîtier de test, une année en double, un CD ré-gravé).
 
-int PhotoRepository::purgeFolder(int folderId) {
-    // Ordre imposé par la clé étrangère files.folder_id -> folders.id : effacer les
-    // fichiers AVANT la sélection, sinon la suppression du dossier échoue.
-    QSqlQuery q1(db());
-    run(q1, QStringLiteral("DELETE FROM files WHERE folder_id = ?"), {folderId});
-    const int n = q1.numRowsAffected();
-    QSqlQuery q2(db());
-    run(q2, QStringLiteral("DELETE FROM folders WHERE id = ?"), {folderId});
-    return n < 0 ? 0 : n;
+// L'effacement d'un dossier (ou de tous les retires) est celui du moteur (SillageIndex) ; ici
+// seulement le nombre de photos concernees, a compter AVANT.
+int PhotoRepository::countFolderFiles(int folderId) {
+    QSqlQuery q(db());
+    run(q, QStringLiteral("SELECT COUNT(*) FROM files WHERE folder_id IN (SELECT id FROM folders "
+                          "WHERE id = ? OR (? = 0 AND deleted_at IS NOT NULL))"), {folderId, folderId});
+    return q.next() ? q.value(0).toInt() : 0;
+}
+
+QJsonObject PhotoRepository::listUnreadable(int limit) {
+    const QString where = QStringLiteral(" FROM files WHERE state = 'present' AND exif_ok = 0");
+    QSqlQuery c(db());
+    c.exec(QStringLiteral("SELECT COUNT(*)") + where);
+    const int total = c.next() ? c.value(0).toInt() : 0;
+    QSqlQuery q(db());
+    run(q, QStringLiteral("SELECT path") + where + QStringLiteral(" ORDER BY path LIMIT ?"), {limit});
+    QJsonArray items;
+    while (q.next())
+        items.append(rowToJson(q));
+    return {{QStringLiteral("total"), total}, {QStringLiteral("truncated"), total > items.size()},
+            {QStringLiteral("items"), items}};
 }
 
 int PhotoRepository::purgeByYear(int year) {

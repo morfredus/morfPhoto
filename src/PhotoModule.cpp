@@ -885,8 +885,28 @@ bool PhotoModule::deleteContext(const QString& directory, QJsonObject* out, QStr
 
 // --- Dossiers ---------------------------------------------------------------
 
-QJsonArray PhotoModule::listFolders() const {
-    return m_readRepo ? m_readRepo->listFoldersDetail() : QJsonArray{};
+QJsonArray PhotoModule::listFolders(bool checkDisk) const {
+    if (!m_readRepo)
+        return {};
+    QJsonArray folders = m_readRepo->listFoldersDetail();
+    if (!checkDisk)
+        return folders;
+    // Disparu, et non pas hors d'atteinte (regle de Sillage) : le dossier n'est plus la alors que
+    // celui qui le contenait repond et n'est pas vide. Une cle retiree ou un partage non monte
+    // emportent le parent (ou laissent un point de montage vide). Les supports amovibles sont
+    // ignores : leur absence est normale. Sonde BORNEE avant tout acces au disque.
+    for (int i = 0; i < folders.size(); ++i) {
+        QJsonObject f = folders[i].toObject();
+        const QString path = f.value(QStringLiteral("path")).toString();
+        const QString parent = QFileInfo(path).path();
+        const bool gone = f.value(QStringLiteral("removable")).toInt() != 1
+            && probeAccessible(parent, m_probeTimeoutMs)
+            && !QDir(parent).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)
+            && !QFileInfo(path).isDir();
+        f[QStringLiteral("gone")] = gone;
+        folders[i] = f;
+    }
+    return folders;
 }
 
 QJsonArray PhotoModule::allowedRoots() const {
@@ -1036,11 +1056,17 @@ QJsonObject PhotoModule::purge(const QString& scope, const QVariant& value) {
         }
     }
     int deleted = 0;
-    if (scope == QLatin1String("folder")) {
-        bool ok = false;
-        const int id = value.toInt(&ok);
-        if (!ok) { o["error"] = QStringLiteral("id de dossier invalide"); return o; }
-        deleted = m_readRepo->purgeFolder(id);
+    if (scope == QLatin1String("folder") || scope == QLatin1String("removed")) {
+        // Un dossier, ou tous les retires : l'effacement est celui du moteur Sillage.
+        int id = 0;
+        if (scope == QLatin1String("folder")) {
+            bool ok = false;
+            id = value.toInt(&ok);
+            if (!ok || id <= 0) { o["error"] = QStringLiteral("id de dossier invalide"); return o; }
+        }
+        deleted = m_readRepo->countFolderFiles(id);
+        const QString err = eraseSillageFolders(m_dbPath, id);
+        if (!err.isEmpty()) { o["error"] = err; return o; }
     } else if (scope == QLatin1String("year")) {
         bool ok = false;
         const int year = value.toInt(&ok);
@@ -1094,6 +1120,10 @@ void PhotoModule::reconcileRoots() {
         else if (covered && autoDisabled)
             m_readRepo->setFolderAutoDisabled(id, false);
     }
+}
+
+QJsonObject PhotoModule::listUnreadable(int limit) const {
+    return m_readRepo ? m_readRepo->listUnreadable(limit) : QJsonObject{};
 }
 
 // --- /modules ---------------------------------------------------------------

@@ -120,6 +120,8 @@ std::vector<SidecarRef> matchSidecars(std::string_view imageFilename, std::strin
 
 // Merging providers
 
+std::string programOf(const std::string& source) { return source == "darktable-db" ? std::string("darktable") : source; }
+
 LibraryResult mergeReads(const std::vector<ProviderRead>& reads, const std::vector<std::string>& priority,
                          const std::string& preferred) {
     std::vector<std::string> order = priority;
@@ -161,8 +163,10 @@ LibraryResult mergeReads(const std::vector<ProviderRead>& reads, const std::vect
         v.version = n;
         v.isCopy = n > 0;
         bool labelsDone = false, keywordsDone = false;
-        bool anyEdited = false, anyNotEdited = false;
-        std::string editedSource, notEditedSource;
+        const auto addProgram = [](std::vector<std::string>& list, const std::string& source) {
+            const std::string program = programOf(source);
+            if (std::find(list.begin(), list.end(), program) == list.end()) list.push_back(program);
+        };
         bool anyRejected = false, anyNotRejected = false;
         std::string rejectedSource, notRejectedSource;
         bool realCrop = false;
@@ -205,15 +209,12 @@ LibraryResult mergeReads(const std::vector<ProviderRead>& reads, const std::vect
                 v.sources["keywords"] = r.source;
                 keywordsDone = true;
             }
-            if (r.edited) {
-                if (*r.edited) {
-                    anyEdited = true;
-                    if (editedSource.empty()) editedSource = r.source;
-                } else {
-                    anyNotEdited = true;
-                    if (notEditedSource.empty()) notEditedSource = r.source;
-                }
-            }
+            // Edited and developed follow the order of the other fields: the program the person trusts, else the one used last, else the
+            // sidecars before the bases (a base has no reliable date). Every program that says yes is named, whichever one decides.
+            take(v.developed, r.developed, "developed", r.source);
+            take(v.edited, r.edited, "edited", r.source);
+            if (r.developed && *r.developed) addProgram(v.developedIn, r.source);
+            if (r.edited && *r.edited) addProgram(v.editedIn, r.source);
             // Crop: a real crop in one sidecar wins over a "no crop" in another (ART writes a sidecar as soon as a photo is opened,
             // with the crop off, even if it was cropped in another program); among real crops, the first by rank or date.
             if (r.crop) {
@@ -238,21 +239,18 @@ LibraryResult mergeReads(const std::vector<ProviderRead>& reads, const std::vect
             v.rejected = false;
             v.sources["rejected"] = notRejectedSource;
         }
-        // Edited: true if ONE provider says so; false if at least one says so with no contradiction.
-        if (anyEdited) {
-            v.edited = true;
-            v.sources["edited"] = editedSource;
-        } else if (anyNotEdited) {
-            v.edited = false;
-            v.sources["edited"] = notEditedSource;
-        }
+        // Who says so, for the filters: what is written is the list itself, read back as it is.
+        if (!v.editedIn.empty()) v.sources["edited_in"] = text::join(v.editedIn, ',');
+        if (!v.developedIn.empty()) v.sources["developed_in"] = text::join(v.developedIn, ',');
+        if (v.developed) v.sources["developed_is"] = *v.developed ? "yes" : "no";
         out.versions.push_back(std::move(v));
     }
     return out;
 }
 
 LibraryResult readLibrary(const std::vector<SidecarRef>& refs, const std::vector<std::string>& active,
-                          const SidecarReader& read, const ProviderRead* embedded, const std::string& preferred) {
+                          const SidecarReader& read, const ProviderRead* embedded, const std::string& preferred,
+                          const std::vector<ProviderRead>* extra) {
     const auto isActive = [&active](const std::string& p) { return std::find(active.begin(), active.end(), p) != active.end(); };
     std::vector<ProviderRead> reads;
     std::vector<SidecarEntry> entries;
@@ -294,6 +292,9 @@ LibraryResult readLibrary(const std::vector<SidecarRef>& refs, const std::vector
         reads.push_back(std::move(one));
     }
     if (embedded && !embedded->source.empty()) reads.push_back(*embedded);
+    if (extra)
+        for (const ProviderRead& r : *extra)
+            if (!r.source.empty() && isActive(r.source)) reads.push_back(r);
     LibraryResult result = mergeReads(reads, active, preferred);
     result.sidecars = std::move(entries);
     return result;

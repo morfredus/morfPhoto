@@ -24,7 +24,7 @@ const char* const kKnownColumns[] = {
     "iso", "shutter_speed_s", "folder_id", "context", "subject", "fingerprint", "rating",
     "rejected", "edited", "edited_any", "picked", "developed", "rating_max", "versions", "color_labels",
     "source", "keywords", "latitude", "longitude", "gps_source", "exposure_program", "picture_style", "file_kind",
-    "exposure_compensation", "make", "crop_share"};
+    "exposure_compensation", "make", "crop_share", "unreadable"};
 
 bool isKnownColumn(const std::string& name) {
     for (const char* k : kKnownColumns) {
@@ -285,6 +285,7 @@ void importInto(std::string_view text, ImportResult& r) {
     const json* cEditedAny = column("edited_any");
     const json* cPicked = column("picked");
     const json* cDeveloped = column("developed");
+    const json* cUnreadable = column("unreadable");
     const json* cFingerprint = column("fingerprint");
     const json* cKeywords = column("keywords");
     const json* cLabels = column("color_labels");
@@ -336,6 +337,7 @@ void importInto(std::string_view text, ImportResult& r) {
         p.editedAny = readBool(element(cEditedAny, i));
         p.picked = readBool(element(cPicked, i));
         p.developed = readBool(element(cDeveloped, i));
+        p.unreadable = readBool(element(cUnreadable, i));
         p.fingerprint = readFingerprint(element(cFingerprint, i));
         p.keywords = readDictList(element(cKeywords, i), dKeyword);
         p.colorLabels = readDictList(element(cLabels, i), dLabel);

@@ -167,7 +167,8 @@ public:
     // Efface RÉELLEMENT des lignes de la base (aucune restauration possible). Chaque
     // méthode renvoie le nombre de fichiers supprimés. Destructif et volontaire :
     // l'appelant (API + PhotoHub) confirme explicitement avant d'y recourir.
-    int purgeFolder(int folderId);            // fichiers du dossier + la sélection
+    int countFolderFiles(int folderId);       // 0 = tous les dossiers retires (effacement par le moteur)
+    QJsonObject listUnreadable(int limit);    // {total, truncated, items:[{path}]}
     int purgeByYear(int year);                // fichiers d'une année de prise de vue
     int purgeByCamera(const QString& camera); // fichiers d'un boîtier
     int purgeAll();                           // remise à zéro : fichiers, sélections, historique

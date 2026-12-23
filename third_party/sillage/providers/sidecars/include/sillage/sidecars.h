@@ -96,6 +96,11 @@ std::optional<double> cropShare(const CropKept& crop, std::optional<double> fram
 // `1 / sqrt(share)`, exact for a crop that keeps the ratio; for a crop that changes it, a compromise between the width and the diagonal.
 double cropZoom(double share);
 
+// A crop given by its left, top, right and bottom edges as shares of the frame; empty when they make no sense.
+std::optional<CropKept> cropFromEdges(double left, double top, double right, double bottom);
+// The crop darktable's development history holds (a sidecar's, or the one of its library).
+std::optional<CropKept> darktableCrop(const XmpDocument& doc);
+
 // What ONE provider knows about ONE version of a photo.
 struct ProviderRead {
     std::string source;  // darktable | xmp | dxo | lightcraft | rawtherapee | art | file ; empty = nothing usable
@@ -104,6 +109,8 @@ struct ProviderRead {
     std::optional<std::string> name, title, description, creator, rights;
     std::optional<int> rating;
     std::optional<bool> rejected, edited, picked;
+    // The program has opened the photo to develop it (demosaiced a raw): only a base that tells it with certainty says so. Empty = unknown.
+    std::optional<bool> developed;
     std::optional<double> latitude, longitude;
     std::optional<CropKept> crop;  // unknown (empty), or what the person kept; a known "no crop" is a crop that keeps everything
     bool hasLabels = false;  // the provider KNOWS this field, even when it is empty
@@ -142,6 +149,10 @@ struct LibraryVersion {
     std::optional<std::string> name, title, description, creator, rights;
     std::optional<int> rating;
     std::optional<bool> rejected, edited, picked;
+    // Developed (demosaiced) as a program's base says it; `editedIn` and `developedIn` name every program that says "edited" or "developed"
+    // (see `programOf`), so that a photo touched in two programs shows both.
+    std::optional<bool> developed;
+    std::vector<std::string> editedIn, developedIn;
     std::optional<CropKept> crop;  // a real crop in any sidecar wins over a "no crop"; among crops, the first by rank or date
     int labels = 0;
     std::vector<std::string> keywords;
@@ -165,17 +176,22 @@ struct LibraryResult {
 //     no known date, fall back to `priority`.
 //   - `preferred` names a provider: that provider wins whenever it states the field; the others settle it between themselves
 //     by the first rule. For a person whose main cataloguer is that program. A photo with no sidecar from it follows the first rule.
-// `priority` lists providers, best first; `file` (the image's own XMP) always comes last. For rejected and edited, one
-// provider saying "yes" wins whatever the rule (a rejection is a gesture another software cannot undo).
+// `priority` lists providers, best first; `file` (the image's own XMP) always comes last. For rejected, one
+// provider saying "yes" wins whatever the rule (a rejection is a gesture another software cannot undo); `edited` and `developed` follow the rule.
+// The program a source belongs to, as a person names it: the library of darktable and its sidecars are both "darktable".
+std::string programOf(const std::string& source);
+
 LibraryResult mergeReads(const std::vector<ProviderRead>& reads, const std::vector<std::string>& priority,
                          const std::string& preferred = std::string());
 
 // The whole job for one image: read each matched sidecar through `read` (nullopt = cannot be opened),
 // keep the active providers, add the embedded XMP when the caller has it, merge.
 using SidecarReader = std::function<std::optional<std::string>(const SidecarRef&)>;
+// `extra`: reads that do not come from a file next to the image (digiKam's own base), merged like the others, when their
+// provider is active.
 LibraryResult readLibrary(const std::vector<SidecarRef>& refs, const std::vector<std::string>& activeProviders,
                           const SidecarReader& read, const ProviderRead* embedded = nullptr,
-                          const std::string& preferred = std::string());
+                          const std::string& preferred = std::string(), const std::vector<ProviderRead>* extra = nullptr);
 
 // From a merged result to the engine's fields
 // Fills the library fields of `photo` (rating, rejected, edited, picked, versions, source, labels,

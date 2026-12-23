@@ -40,6 +40,9 @@ const char* const kTags[] = {
     "-DefaultCropSize#", "-ExifImageWidth#", "-ExifImageHeight#", "-ImageWidth#", "-ImageHeight#",
     // What digiKam did to the file (read level 7): the crop is in this history, in the file it saved, not in a sidecar.
     "-XMP-digiKam:ImageHistory",
+    // ExifTool's verdict on the file (read level 8). With a list of tags it says "Error" only when asked, and a text file
+    // under a photo's extension has no error at all: only its type tells.
+    "-Error", "-FileType",
 };
 
 // XMP tags of the library, read only when it is enabled. Explicit groups: without them "Title" or
@@ -264,6 +267,10 @@ ExifRecord parseExifOutput(std::string_view input) {
     json o = doc.front();
     if (const auto e = o.find("Error"); e != o.end()) {
         r.error = "ExifTool: " + (e->is_string() ? e->get<std::string>() : std::string("error"));
+        return r;
+    }
+    if (const auto t = o.find("FileType"); t != o.end() && *t == "TXT") {
+        r.error = "ExifTool: not an image (text content)";
         return r;
     }
     r.ok = true;

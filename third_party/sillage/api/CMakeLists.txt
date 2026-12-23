@@ -12,5 +12,6 @@ target_link_libraries(sillage_c PRIVATE sillage::api)
 set_target_properties(sillage_c PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 # No C++ runtime to ship next to it on Windows.
 if(MINGW)
-    target_link_options(sillage_c PRIVATE -static-libgcc -static-libstdc++)
+    # -static, not only libgcc and libstdc++: libwinpthread would remain, and a Python or C# host cannot find it.
+    target_link_options(sillage_c PRIVATE -static)
 endif()

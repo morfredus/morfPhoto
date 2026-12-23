@@ -387,7 +387,8 @@ int main(int argc, char** argv) {
           "reintegration analytique -> dataset revenu a l'identique");
 
     // --- 7) Purge DEFINITIVE (irreversible) ---
-    const int purged = repo2.purgeFolder(cdFid);
+    const int purged = repo2.countFolderFiles(cdFid);
+    CHECK(eraseSillageFolders(base + QStringLiteral("/db.sqlite"), cdFid).isEmpty(), "effacement d'un dossier par le moteur");
     CHECK(purged == 2, "purge du dossier CD -> 2 fichiers effaces");
     CHECK(repo2.listPhotos(fCdPresent, 1, 10).value(QStringLiteral("total")).toInt() == 0,
           "purge -> plus aucune ligne pour ce dossier (suppression reelle)");

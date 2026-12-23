@@ -3,6 +3,24 @@
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et du [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.31.0] - 2026-12-23
+
+### Added
+
+- `POST /api/v1/purge` accepts `{"scope":"removed"}`: the data of every folder that is no longer watched is erased at once. The photos on the disk are not touched.
+- `GET /api/v1/folders?check_disk=1` flags with `gone` the folders that have disappeared from the disk. A folder on a removable media or on a share that is not mounted is not flagged.
+- `GET /api/v1/photos/unreadable`: the files that could not be read at all (empty, damaged, or not an image), with their path.
+- The analysis engine answers the `unreadable`, `developed_in` and `edited_in` dimensions.
+
+### Changed
+
+- Vendored Sillage engine updated from 0.17.0-test.5 to 0.22.0-test.4. The read level goes to 8: a full indexing pass is offered once.
+- Deleting a folder's data goes through the engine: the contexts left without any photo are erased too, and the database file is compacted.
+
+### Fixed
+
+- A file ExifTool could not read was recorded as read.
+
 ## [0.30.0] - 2026-12-20
 
 ### Added

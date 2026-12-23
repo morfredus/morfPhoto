@@ -2,7 +2,7 @@
 
 *Lire dans une autre langue : [English](README.md) · **Français** (ce document).*
 
-[![Version](https://img.shields.io/badge/version-0.30.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.31.0-blue)](CHANGELOG.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![Qt](https://img.shields.io/badge/Qt-6-41CD52?logo=qt)
 ![Build](https://img.shields.io/badge/CMake-3.21+-064F8C?logo=cmake)
@@ -41,7 +41,7 @@ déduplication et interprétation vivent dans une couche distincte (morfAnalytic
   empilée.
 - **Ne détruit jamais implicitement** : un fichier disparu est marqué absent ;
   retirer un dossier est un retrait doux qui conserve son historique. La suppression
-  définitive existe (`POST /api/v1/purge`, par dossier, année, boîtier ou totale),
+  définitive existe (`POST /api/v1/purge`, par dossier, dossiers non surveillés, année, boîtier ou totale),
   mais elle reste un geste **explicite** et confirmé, jamais automatique.
 - **Gère les supports amovibles** (CD/DVD, disques d'archive). Une sélection déclarée
   amovible n'a **jamais** ses photos marquées disparues quand le support est absent -
@@ -75,7 +75,8 @@ GET|POST /api/v1/settings        cadence de l'indexation automatique : {"watch":
 GET  /api/v1/index/status        état d'indexation + dernière passe
                                  (progress.phase, files_seen, files_total, files_total_final, percent ;
                                   percent s'adapte tant que files_total_final est faux)
-GET  /api/v1/folders             sélections surveillées
+GET  /api/v1/folders             sélections surveillées ; ?check_disk=1 ajoute "gone" (disparu du disque)
+GET  /api/v1/photos/unreadable   fichiers illisibles (?limit=)
 POST /api/v1/folders             déclare une sélection (403 hors d'une racine autorisée) ; champs optionnels removable, volume_label
 PATCH  /api/v1/folders/{id}      modifie enabled, removable, volume_label, analytics_excluded (sous-ensemble libre)
 DELETE /api/v1/folders/{id}      retrait doux (historique conservé)
@@ -95,7 +96,7 @@ GET  /api/v1/roots               racines autorisées (config + montages SMB vali
 GET  /api/v1/sources             sources SMB poussées (+ mounted, reachable)
 GET  /api/v1/sources/ready       helper privilégié démarrable
 POST /api/v1/sources             monte un partage Windows sous /mnt/photos_<hostname>
-POST /api/v1/purge               suppression DÉFINITIVE : {"scope":"folder|year|camera|all","value":...}
+POST /api/v1/purge               suppression DÉFINITIVE : {"scope":"folder|removed|year|camera|all","value":...}
 ```
 
 Les racines autorisées sont déclarées dans la configuration ; les sélections

@@ -19,7 +19,7 @@
 namespace sillage {
 
 // The set of tags a photo is read with. Raised whenever a program reads more (a new tag in the list asked of ExifTool).
-inline constexpr int kReadLevel = 7;  // 7: the history digiKam writes in the files it saves (the crop of its image editor). 6: the size of the frame (DefaultCropSize, ImageWidth...), for the crop in pixels
+inline constexpr int kReadLevel = 8;  // 8: ExifTool's verdict, so that an unreadable file is told apart. 7: the history digiKam writes in the files it saves (the crop of its image editor). 6: the size of the frame (DefaultCropSize, ImageWidth...), for the crop in pixels
 
 struct FolderRow {
     int id = 0;
@@ -71,6 +71,11 @@ public:
     bool removeFolder(int folderId, const std::string& now);
     // Watches a removed folder again. Its files come back at the next pass, which sees them still on the disk.
     void restoreFolder(int folderId);
+    // Erases a folder, watched or removed, with everything the catalog holds about its photos. No way back but indexing
+    // the folder again. Nothing is erased from the disk. The file of the catalog is then compacted.
+    bool deleteFolder(int folderId);
+    // The same for every removed folder at once. Watched folders are not touched.
+    bool purgeRemovedFolders();
     void setFolderScanned(int folderId, const std::string& when);
 
     // Files of a folder, by path.
@@ -115,6 +120,8 @@ public:
     bool commit();
 
 private:
+    bool eraseFolders(int folderId);  // 0: every removed folder
+
     Database& db_;
     std::string error_;
     int failures_ = 0;
